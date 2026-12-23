@@ -1258,10 +1258,13 @@ def _capture_hareskip_image_seed(p) -> None:
 
     The patched Anima forward cannot see the processing object ``p``, so the
     seed that drives the reproducible skip pattern must be captured here at
-    generation start. Forge resolves any random (-1) seed into ``p.all_seeds``
-    before sampling begins, so ``all_seeds[0]`` is the most reliable concrete
-    seed for the current job (mirrors how Auto Tea reads ``p.all_seeds``).
-    We prefer it; fall back to ``p.seed`` when the list is absent. A seed that
+    generation start. Forge resolves any random (-1) seed before sampling
+    begins and sets ``p.seeds`` to the seeds of the current batch-count
+    iteration, so ``seeds[0]`` belongs to the (first) image being generated now.
+    ``p.all_seeds`` covers the whole job: its first entry would give every
+    later iteration the first image's skip pattern, which could then not be
+    reproduced from that image's own seed.
+    We prefer ``seeds``; fall back to ``p.seed`` when it is absent. A seed that
     is still unresolved (-1/None) leaves ``hareskip_image_seed`` as None, in
     which case pattern generation is skipped and the run degrades to full
     compute — deriving a skip seed from a placeholder 0 would break the
@@ -1269,10 +1272,10 @@ def _capture_hareskip_image_seed(p) -> None:
     """
     try:
         seed_value = None
-        all_seeds = getattr(p, "all_seeds", None)
-        if all_seeds:
+        seeds = getattr(p, "seeds", None)
+        if seeds:
             try:
-                candidate = int(all_seeds[0])
+                candidate = int(seeds[0])
                 if candidate >= 0:
                     seed_value = candidate
             except Exception:

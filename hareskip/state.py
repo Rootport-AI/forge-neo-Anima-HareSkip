@@ -293,6 +293,8 @@ class RuntimeState:
     manual_skip_parsed: Optional[list] = None
     # Per-step flow-time (t_now) schedule captured for this generation.
     hareskip_schedule_t_now: Optional[list] = None
+    # Why the schedule could not be captured (None: no failure recorded).
+    hareskip_schedule_error: Optional[str] = None
     # The generated SkipPattern for this generation (skip_pattern.SkipPattern).
     hareskip_pattern: Any = None
     hareskip_schedule_warned: bool = False
@@ -593,6 +595,7 @@ class RuntimeState:
         self.hareskip_fallback_reasons.clear()
         self.hareskip_image_seed = None
         self.hareskip_schedule_t_now = None
+        self.hareskip_schedule_error = None
         self.hareskip_pattern = None
         self.hareskip_schedule_warned = False
         # NOTE: manual_skip_parsed is deliberately NOT reset here. It is

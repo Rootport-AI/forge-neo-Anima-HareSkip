@@ -113,10 +113,13 @@ else:  # MODE_TEACACHE
 ### 3.3 スケジュール捕捉とパターン保持
 
 - パターン生成には全ステップの `t_now` が事前に必要（max-streak 制約に全体像が要る）。`Anima.forward` は `p`（`StableDiffusionProcessing`）を見られないため、`on_cfg_denoiser` コールバックで sigma スケジュールを捕捉する。
-- `forge_introspection.sampling_schedule_t_now(params)` が cfg_denoiser params 到達可能なオブジェクトから sigma スケジュールを復元。Forge Neo の Anima 構成では predictor が `PredictionDiscreteFlow`（`multiplier == 1.0`）で `timestep(sigma) == sigma`、各 sigma がそのまま flow time `t ∈ (0, 1]` となるため sigma→t 変換は不要。末尾の `sigma ≈ 0`（対応する model call が無い）は除去。
-- 復元値がすべて有限かつ厳密に `(0, 1)` 内でなければ `None` 扱い（誤った logSNR proxy を避ける）。
+- `forge_introspection.sampling_schedule_t_now(params)` が `params.denoiser.p.sd_model.forge_objects.unet.model_options["transformer_options"]["sampling_sigmas"]` から sigma スケジュール全体を読む。Forge Neo の k-diffusion 系サンプラーがサンプリング直前にここへ保存する（`b6164214` と `8b582a82` で同じ場所）。Forge Neo の Anima 構成では predictor が `PredictionDiscreteFlow`（`multiplier == 1.0`）で `timestep(sigma) == sigma`、各 sigma がそのまま flow time `t ∈ (0, 1]` となるため sigma→t 変換は不要。末尾の `sigma ≈ 0`（対応する model call が無い）は除去。
+- **現在の sigma から後ろだけを使う**: img2img と Hires. fix では、保存されるのは全体のスケジュールだが、サンプリングはその途中から始まる。そのため `params.sigma` に最も近い要素を開始位置とする。一致ではなく最近傍で探すのは、ER SDE が先頭の 1.0 を約 3e-5 下げて使い、保存済みのスケジュールには反映しないため。途中で読むと開始位置がずれるので、読み取りは各サンプリングの最初の model call（`STATE.denoiser_calls == 1`）でだけ行う。
+- **1 ステップで model を複数回呼ぶサンプラーは対象外**（`unsupported_sampler`）: パターンは 1 ステップにつき 1 要素だが、参照には model call の番号を使う。そのため番号がステップとずれ、誤ったステップをスキップしてしまう。Forge の `second_order` オプション（DPM++ SDE、Heun、DPM2、Restart）と、この印が無い 2 つの関数名（`sample_dpmpp_2s_ancestral_RF`、`sample_Kohaku_LoNyu_Yog`）で判定する。
+- 使う値がすべて `0 < t <= 1`（丸め誤差として `1e-6` まで許容）でなければ `schedule_out_of_range` とする（誤った logSNR proxy を避ける）。有限でない値を含むスケジュールは読めなかったものとして扱う（`schedule_not_found`）。Beta や Simple のスケジュールは 1.0 ちょうどで始まるため、1.0 は正常な値として扱う。
+- image seed には `p.seeds[0]`（現在の batch count 回のシード）を使う。`p.all_seeds[0]` はジョブ全体の 1 枚目のシードなので、2 枚目以降で F-4 の再現性が成り立たなくなる。
 - `_hareskip_ensure_pattern()` が生成開始時に `STATE.hareskip_schedule_t_now` と `STATE.hareskip_image_seed` から `SkipPattern` を一括生成し `STATE.hareskip_pattern` にキャッシュ。
-- **取得失敗時は劣化**: スケジュール or image seed 欠落なら `None` を返し、`_hareskip_should_calc` はフル演算扱い。`hareskip_schedule_unavailable`（`reason=no_schedule_or_seed`）を 1 回だけ警告。
+- **取得失敗時は劣化**: スケジュール or image seed 欠落なら `None` を返し、`_hareskip_should_calc` はフル演算扱い。`hareskip_schedule_unavailable` を理由つきで 1 回だけ警告する。理由は、シードが無ければ `no_image_seed`、それ以外は捕捉時に `STATE.hareskip_schedule_error` へ保存した理由（`schedule_not_found` など）、それも無ければ `schedule_not_captured`。
 
 ### 3.4 39 引数 3 点同期
 
@@ -297,7 +300,7 @@ HareSkip モードの Markdown 表示（`hareskip_estimate_md`）は、a・skip 
 
    （2026-08-03 §4.5 の刈り込み修正後の実測値。修正前は同 seed で 3 / 8 / 10 skips だった。50 seed 平均では a=0.0 → 6.7、a=0.5 前後 → 11〜13、a=1.0 → 15.8 で、a に対して単調増加する。修正前は a=0.8 の 10.6 をピークに a=1.0 で 9.5 へ**下降**していた。）**計画書（`ok-cuddly-hamster.md`）の「合成 30step・a=0.5 で streak 刈り込み後 5skip」という記述は現行実装と一致しない**（§ 末尾の差異報告を参照）。設計目標（a=0.5 で約 10 skips、a=1.0 で約 15 skips）に対し、a=1.0 が目標を下回る傾向があり、`p_cap(a)` / `z_enter(a)` の実機較正が必要。
 
-2. **z 符号・スケジュール捕捉パスの実機未検証**: sigma→t 写像と z の増減方向は検証マシンで未確認。`sampling_schedule_t_now` の属性到達パスが実機で正しく解決されるかは要検証。失敗時はフル演算に劣化する設計なので安全側。
+2. **z 符号・スケジュール捕捉の実機未検証**: sigma→t 写像と z の増減方向は検証マシンで未確認。スケジュール捕捉には不具合があり、HareSkip モードは全ステップをフル演算していた（`8b582a82` の実機で観測）。原因は、Forge neo に存在しない属性を探していたことと、1.0 ちょうどで始まるスケジュールを拒否していたこと。`b6164214` と `8b582a82` のコードを読んで特定したもので、どちらの版にも当てはまる。§3.3 のとおり修正したが、修正後の実機確認はまだ行っていない。失敗時はフル演算に劣化する設計なので安全側。
 
 3. **prompt 依存の致命ステップは検出不能**: 本手法は軌道座標のみに依存し、prompt に依存する致命ステップは検出できない。streak 制約とガードで緩和するのみ。
 

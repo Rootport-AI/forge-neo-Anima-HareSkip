@@ -105,25 +105,20 @@ def on_cfg_denoiser(params) -> None:
 
 
 def _capture_hareskip_schedule(params) -> None:
-    """Best-effort, once-per-generation capture of the sigma->t_now schedule.
+    """Capture the t_now schedule on the first model call of a sampling pass.
 
-    Only relevant in HareSkip mode. Isolated in its own try/except so a
-    schedule-probing failure can never break the denoiser callback; the
-    patcher degrades to full compute (with a one-time warning) when the
-    schedule stays unavailable.
+    Only relevant in HareSkip mode. Later calls are ignored because the current
+    sigma marks where the pass starts in the schedule; step_start() has already
+    counted this call, so the first one is ``denoiser_calls == 1``. A failure
+    never breaks the denoiser callback: its reason is kept for the patcher,
+    which computes every step in full and logs that reason once.
     """
-    if STATE.hareskip_mode != MODE_HARESKIP:
-        return
-    if STATE.hareskip_schedule_t_now is not None:
+    if STATE.hareskip_mode != MODE_HARESKIP or STATE.denoiser_calls != 1:
         return
     try:
-        t_now = sampling_schedule_t_now(params)
-        if t_now:
-            STATE.hareskip_schedule_t_now = t_now
-    except Exception:
-        # Never propagate — leave the schedule unavailable for a graceful
-        # full-compute fallback in the patcher.
-        pass
+        STATE.hareskip_schedule_t_now = sampling_schedule_t_now(params)
+    except Exception as exc:
+        STATE.hareskip_schedule_error = str(exc) or type(exc).__name__
 
 
 def on_cfg_after_cfg(params) -> None:

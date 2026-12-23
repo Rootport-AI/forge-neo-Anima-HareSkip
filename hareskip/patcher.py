@@ -753,7 +753,8 @@ def _hareskip_ensure_pattern() -> Any:
     """Return the per-generation SkipPattern, generating it once on demand.
 
     Returns None when the schedule or image seed is unavailable (the caller
-    then degrades to full compute). Any exception here is the caller's
+    then degrades to full compute and logs which one, with the reason stored
+    by the schedule capture). Any exception here is the caller's
     responsibility to contain — this helper is only ever invoked from within
     ``_hareskip_should_calc``, which wraps the whole thing in try/except.
     """
@@ -804,15 +805,23 @@ def _hareskip_should_calc(step_index: int) -> bool:
     logging it at most once. It MUST NOT propagate — the outer patched forward
     falls back to the original Anima forward on any exception, and HareSkip
     decision logic must never trigger that path.
+
+    Without a pattern every step is computed in full and
+    ``hareskip_schedule_unavailable`` is logged once, with ``no_image_seed``,
+    the stored capture error, or ``schedule_not_captured`` as the reason.
     """
     try:
         pattern = _hareskip_ensure_pattern()
         if pattern is None:
             if not STATE.hareskip_schedule_warned:
                 STATE.hareskip_schedule_warned = True
+                if STATE.hareskip_image_seed is None:
+                    reason = "no_image_seed"
+                else:
+                    reason = STATE.hareskip_schedule_error or "schedule_not_captured"
                 warning(
                     "hareskip_schedule_unavailable "
-                    "reason=no_schedule_or_seed; falling back to full compute"
+                    f"reason={reason}; falling back to full compute"
                 )
             return True
         skip = pattern.skip

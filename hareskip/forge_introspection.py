@@ -271,65 +271,68 @@ def _sigma_sequence_to_list(sigmas: Any) -> list[float] | None:
     return out
 
 
-def _candidate_sigma_sources(params: Any) -> list[Any]:
-    """Best-effort list of objects that might carry the full sigma schedule.
-
-    Ordered by reliability: the cfg_denoiser callback params first, then the
-    denoiser/sampler reachable from it or from shared runtime state.
-    """
-    sources: list[Any] = []
-
-    # (a) attributes directly on the cfg_denoiser callback params object.
-    for name in ("sigmas", "sigma_schedule", "all_sigmas"):
-        sources.append(_safe_getattr(params, name))
-
-    # (b) the CFGDenoiser wrapped by the callback params, and its sampler.
-    denoiser = _safe_getattr(params, "denoiser")
-    for host in (denoiser, _safe_getattr(denoiser, "sampler")):
-        for name in ("sigmas", "sigma_schedule", "all_sigmas"):
-            sources.append(_safe_getattr(host, name))
-
-    # (c) shared runtime state, where Forge/A1111 often stashes the schedule.
-    try:
-        from modules import shared
-
-        state = _safe_getattr(shared, "state")
-        for name in ("sigmas", "sigma_schedule"):
-            sources.append(_safe_getattr(state, name))
-    except Exception:
-        pass
-
-    return sources
+# Samplers that call the model more than once within a step although Forge does
+# not flag them ``second_order``. The skip pattern has one entry per schedule
+# step and is indexed by model call, so it would land on the wrong steps.
+_UNFLAGGED_MULTI_CALL_FUNCNAMES = (
+    "sample_dpmpp_2s_ancestral_RF",
+    "sample_Kohaku_LoNyu_Yog",
+)
 
 
-def sampling_schedule_t_now(params: Any) -> list[float] | None:
-    """Recover the full per-model-step flow-time (t_now) schedule.
+def sampling_schedule_t_now(params: Any) -> list[float]:
+    """Return the flow time (t_now) of every remaining model call.
+
+    Must be called on the first cfg_denoiser callback of a sampling pass: the
+    current sigma decides where in the stored schedule this pass starts.
 
     In Forge neo Anima the predictor is ``PredictionDiscreteFlow`` with
     ``multiplier == 1.0``, so ``timestep(sigma) == sigma`` and each sigma IS
-    the flow time ``t`` in ``(0, 1]``. We therefore map ``t_now = float(sigma)``
-    directly.
+    the flow time ``t`` in ``(0, 1]``; no conversion is needed. The result has
+    one entry per model call, aligned to the ``STATE.denoiser_calls - 1`` step
+    index used by the patcher.
 
-    The number of MODEL CALLS equals ``len(sigmas) - 1`` (schedules include a
-    trailing 0.0 boundary sigma with no model step), so a trailing 0.0 is
-    dropped and the result has one entry per model step, aligned to the
-    ``STATE.denoiser_calls - 1`` step index used by the patcher.
-
-    All recovered t_now values must be finite and strictly inside ``(0, 1)``;
-    if any falls outside that range the schedule is treated as unavailable
-    (returns None) so the logSNR proxy never sees garbage. Returns None when
-    no source yields >= 2 usable sigma values.
+    Raises ValueError when no usable schedule is available. The message is the
+    reason shown to the user: ``unsupported_sampler``, ``schedule_not_found``,
+    ``current_sigma_unavailable`` or ``schedule_out_of_range``.
     """
-    for source in _candidate_sigma_sources(params):
-        sigmas = _sigma_sequence_to_list(source)
-        if sigmas is None:
-            continue
-        # Drop a trailing boundary 0.0 (schedules commonly end at sigma=0).
-        if abs(sigmas[-1]) <= 1e-12:
-            sigmas = sigmas[:-1]
-        if len(sigmas) < 1:
-            continue
-        t_now = [float(s) for s in sigmas]
-        if all(0.0 < t < 1.0 for t in t_now) and len(t_now) >= 1:
-            return t_now
-    return None
+    import math
+
+    sampler = _safe_getattr(_safe_getattr(params, "denoiser"), "sampler")
+    config = _safe_getattr(sampler, "config")
+    options = _safe_getattr(config, "options")
+    second_order = isinstance(options, dict) and options.get("second_order")
+    # funcname is a function object rather than a string for some samplers;
+    # those simply never match.
+    funcname = _safe_getattr(sampler, "funcname")
+    if second_order or funcname in _UNFLAGGED_MULTI_CALL_FUNCNAMES:
+        name = _safe_str(_safe_getattr(config, "name"))
+        raise ValueError(f"unsupported_sampler sampler={name or 'unknown'}")
+
+    try:
+        unet = params.denoiser.p.sd_model.forge_objects.unet
+        source = unet.model_options["transformer_options"]["sampling_sigmas"]
+    except Exception:
+        source = None
+    sigmas = _sigma_sequence_to_list(source)
+    if sigmas is None:
+        raise ValueError("schedule_not_found")
+    # The closing sigma 0 is a boundary without a model call.
+    if abs(sigmas[-1]) <= 1e-12:
+        sigmas = sigmas[:-1]
+
+    # Forge stores the full schedule even when img2img or Hires. fix enters it
+    # partway, so start at the entry for the current sigma. Match the nearest
+    # entry, not an equal one: ER SDE lowers a first sigma of 1.0 by about 3e-5
+    # without updating the stored schedule.
+    current = _safe_number(_safe_getattr(params, "sigma"))
+    if current is None or not math.isfinite(current):
+        raise ValueError("current_sigma_unavailable")
+    start = min(range(len(sigmas)), key=lambda i: abs(sigmas[i] - current))
+    t_now = sigmas[start:]
+
+    # Exactly 1.0 is a normal first value; the margin only absorbs rounding.
+    for t in t_now:
+        if not 0.0 < t <= 1.0 + 1e-6:
+            raise ValueError(f"schedule_out_of_range value={t}")
+    return t_now

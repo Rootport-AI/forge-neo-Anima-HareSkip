@@ -76,7 +76,10 @@ Forge Neo can cache Gradio UI component defaults (slider ranges, default values,
 - Primary workflow: txt2img with Anima / Cosmos-Predict2 T2I models
 - Not guaranteed: A1111 mainline, Forge classic, ComfyUI, multi-GPU, heavily modified pipelines
 - Verified version: the calibration experiments and on-device checks up to extension commit `7424841` were run on Forge neo [`b6164214`](https://github.com/Haoming02/sd-webui-forge-classic/tree/b61642140acb7c2f1c65c5d0f2ab961b7366c02e) (upstream [`Haoming02/sd-webui-forge-classic`](https://github.com/Haoming02/sd-webui-forge-classic), branch `neo`, commit-pinned link).
-- Known issue: on a separate environment running a 2026-10 build of Forge neo, the default HareSkip mode was observed to fall back to full computation (no steps skipped). The cause is under investigation. Manual Skip mode works there. To check whether you are affected, look for the console line `hareskip_schedule_unavailable`.
+- Known issue (fix not yet confirmed on real hardware): the default HareSkip mode computed every step in full and skipped nothing. This was observed on Forge neo [`8b582a82`](https://github.com/Haoming02/sd-webui-forge-classic/tree/8b582a826d7e8e8f44b668c76305222a9268abf8), but it is not specific to newer builds. The extension looked for the noise schedule in attributes that Forge neo does not have, and it rejected schedules that start at exactly 1.0, as they do for Anima with Beta or Simple. Reading the code of `b6164214` and `8b582a82` showed that both versions are affected in the same way. Both faults are now corrected in the code. TeaCache and Manual Skip modes do not use the schedule and were never affected. If HareSkip mode still skips nothing, look for the console line `hareskip_schedule_unavailable`; its `reason=` says why.
+- Samplers that call the model more than once per step (DPM++ SDE, DPM++ 2s a RF, Heun, DPM2, Restart, Kohaku LoNyu Yog): HareSkip mode computes every step in full and logs `unsupported_sampler`.
+- DDIM and PLMS are not supported, because Forge neo's formulas for them do not fit Anima.
+- With Hires. fix, the skip pattern recorded in the image metadata is that of the second pass only.
 
 ## Documentation
 
