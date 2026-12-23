@@ -314,7 +314,7 @@ def test_streak_safe_run_spanning_former_final_boundary():
 
 def test_streak_all_true_no_longer_collapses():
     # Regression for the 2026-08-03 fix. Under the old run-level rule an
-    # all-True proposal on the 30-step reference schedule formed ONE run,
+    # all-True proposal on a linear 30-step test schedule formed ONE run,
     # whose minimum zone limit was danger's 1, so the whole schedule was
     # trimmed to 3 skips. The per-step rule applies each step's own limit.
     sched = _t_now_schedule(30)

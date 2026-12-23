@@ -1,8 +1,8 @@
 # Stochastic Skip Density Design
 
-> Imported from the UjiCache pre-study archive (`stochastic_skip_density_design_2026-06-30.md`). Canonical design spec for the HareSkip skip-density mode. α implementation: see `hareskip/skip_pattern.py` and `hareskip/probability_models.py`.
+> Imported from the UjiCache pre-study archive (`stochastic_skip_density_design_2026-06-30.md`). Original design spec for the HareSkip skip-density mode. α implementation: see `hareskip/skip_pattern.py` and `hareskip/probability_models.py`.
 
-> **頭注（2026-07-29）**: 本書は研究アーカイブ（`stochastic_skip_density_design_2026-06-30`）の移入版であり、原典として凍結。実装との差異は `docs/SPEC-alpha.md` §4.3（4→3ゾーン変更）を、設計仮説の実測検証結果（z普遍性の限界・streak項不要・飽和など）は `docs/recalibration-2026-07/REPORT.md` を参照。
+> **頭注（2026-07-29）**: 本書は研究アーカイブ（`stochastic_skip_density_design_2026-06-30`）の移入版であり、原典として凍結。実装との差異（ゾーン構成、streak 規則、ガードの skip window への置換、既定モデルからの終盤 taper の削除）は `docs/SPEC-alpha.md` §4 を参照。食い違う箇所は SPEC-alpha と実コードが正しい。設計仮説の実測検証結果（z普遍性の限界・streak項不要・飽和など）は `docs/recalibration-2026-07/REPORT.md` を参照。
 
 作成日: 2026-06-30
 

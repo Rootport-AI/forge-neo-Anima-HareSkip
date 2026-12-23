@@ -17,20 +17,7 @@ If any of the three drifts out of sync, generation options are silently
 applied to the wrong slots. ``UI_ARG_ORDER`` is the canonical list of
 argument names, in positional order, and ``EXPECTED_UI_ARG_COUNT`` is its
 length. A static test asserts ``len(UI_ARG_ORDER) == EXPECTED_UI_ARG_COUNT``
-and (once wiring lands) that ``apply_options`` has a matching signature.
-
-``script.py`` sets ``_EXPECTED_UI_ARG_COUNT`` from ``EXPECTED_UI_ARG_COUNT``
-and ``state.py`` ``apply_options`` mirrors ``UI_ARG_ORDER`` positionally. The
-HareSkip stochastic-mode arguments (``hareskip_mode`` /
-``hareskip_aggressiveness`` / ``hareskip_skip_seed_offset``) and the
-skip-window / zone-boundary scalars (``hareskip_window_start`` /
-``hareskip_window_end`` / ``hareskip_zone_low`` / ``hareskip_zone_high``) are
-appended after the original 26, and the Manual Skip mode text field
-(``manual_skip_steps``) is appended last. The five HareSkip v0.2 arguments
-(``hareskip_streak_danger`` / ``middle`` / ``safe``, ``hareskip_exact_target``,
-``hareskip_probability_model``) are appended after those, so every earlier
-position is untouched (39 total; 2026-09-01: appended at the end, so the
-existing 34 positions are unchanged).
+and that ``apply_options`` has a matching signature.
 """
 
 # --- Skip-strategy mode identifiers -----------------------------------------
@@ -100,8 +87,9 @@ UI_ARG_ORDER = [
 # Smallest argument count still accepted by ``script._apply_ui_args``: a
 # payload from before the 2026-09-01 five-argument append. Anything in
 # [LEGACY_MIN_UI_ARG_COUNT, EXPECTED_UI_ARG_COUNT) is padded with
-# ``apply_options`` defaults (which reproduce the pre-v0.2 behaviour) and
-# warned about once; anything shorter falls back to shared settings.
+# ``apply_options`` defaults (streaks 1/2/3 and exact target off as before, but
+# the current default probability model) and warned about once; anything
+# shorter falls back to shared settings.
 LEGACY_MIN_UI_ARG_COUNT = 34
 
 EXPECTED_UI_ARG_COUNT = len(UI_ARG_ORDER)

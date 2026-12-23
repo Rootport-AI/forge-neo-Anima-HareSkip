@@ -236,16 +236,14 @@ def _safe_number(value: Any) -> float | None:
 def _sigma_sequence_to_list(sigmas: Any) -> list[float] | None:
     """Convert a 1-D sigma tensor/sequence into a plain list of floats.
 
-    Returns None unless at least two finite values are recovered. Any
-    non-1-D object (scalar sigma, matrix) is rejected so the current-step
-    ``params.sigma`` scalar cannot be mistaken for a whole schedule.
+    Returns None unless at least two finite values are recovered. Only 1-D
+    sequences are accepted.
     """
     import math
 
     if sigmas is None:
         return None
     try:
-        # 1-D check: a scalar current-step sigma has ndim 0 or length 1.
         ndim = getattr(sigmas, "ndim", None)
         if ndim is not None and int(ndim) != 1:
             return None

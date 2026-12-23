@@ -159,7 +159,7 @@ def apply_max_streak_constraint(
     and greedily flipped the ``(p, z, index)``-argmin step. At high skip
     probability every step joined one run, so a single danger step imposed
     streak 1 on the whole schedule and the skip count collapsed (3 skips at
-    p = 1.0 on the 30-step reference schedule, against 21 for the per-step
+    p = 1.0 on a linear 30-step test schedule, against 21 for the per-step
     trim, or 19 under the default skip window). See docs/SPEC-alpha.md §4.5.
     """
     limits = ZONE_MAX_STREAK if zone_max_streak is None else zone_max_streak

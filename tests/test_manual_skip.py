@@ -1,6 +1,6 @@
 """Unit tests for hareskip.manual_skip (pure stdlib, no gradio / Forge).
 
-Covers the two-function contract:
+Covers:
   * parse_manual_steps  — syntax: split, trim, drop empty tokens, dedupe, sort;
     raise ManualSkipError on non-numeric tokens; "" / whitespace -> [].
   * validate_manual_steps — semantics against num_steps: reject step < 1,

@@ -5,7 +5,7 @@
 - 設計確定時 HEAD コミット: `03e0acc0d3cd12889c11bd34612558630956d69e`
 - 対象: HareSkip 拡張への追加モード「Manual Skip」（`hareskip/manual_skip.py` として実装済み）
 - 関連文書: [`docs/SPEC-alpha.md`](SPEC-alpha.md)（現行 α版仕様。UI構造・引数同期・infotext方式の正典）、[`docs/archive/HANDOFF-next-session.md`](archive/HANDOFF-next-session.md) §4.5（本機能が奉仕する再キャリブレーション実験計画）
-- **v2（複数行化）設計確定・未実装**: 2026-07-13。§10 参照。実装ステータスは v1（単一行、本書 §1-8 記載）とは独立に管理する——v1 は実装済みで実機検証済み（§9）、v2 は設計のみで未実装。
+- **v2（複数行化）**: 実装・実機検証済み（§10）。
 
 本書は Manual Skip mode の要件定義・入力/検証/動作仕様・設計をまとめた確定仕様である。設計確定時のキー名・関数名は当時のリポジトリ実コード（`hareskip/*.py`, HEAD=`03e0acc`）に対して確認済み。**本機能は `a67f559`（2026-07-10）で実装済み**（`hareskip/manual_skip.py`, `tests/test_manual_skip.py`）であり、以下の §7 実装ガイド・§8 は設計確定時点の記述を保存した記録である。実装後の正典は実コードおよび `docs/SPEC-alpha.md`（3 点同期・infotext）を参照。
 
@@ -25,8 +25,8 @@
 - 3モードは相互に**排他**である。理由: 「スキップすべきステップの選択方法そのものが変わる機能」であり、判定方式そのものが同一の軸上にあるため。Radio による単一選択で、重複 Enable は UI 構造上そもそも発生しない（HareSkip / TeaCache 2モード時と同じ排他パターンを踏襲する）。
 - Manual Skip は**独立モジュール** `hareskip/manual_skip.py` として実装する。既存の `hareskip/skip_pattern.py`（HareSkip 確率密度パターン生成）や `hareskip/auto_teacache.py`（Tea CSV 解析）への増設ではなく、新規ファイルに切り出す。
   - 理由（ユーザーの保守性判断）: Manual Skip はロジックが単純で将来作り直す可能性が低い。一方 HareSkip 側（`skip_pattern.py` / `probability_models.py`）は再較正・新確率モデル追加など将来大改修の可能性があるため、コードベースを隔離しておく。
-  - 副産物: Manual Skip のパース・検証・スキップ判定は sigma スケジュール捕捉（`forge_introspection.sampling_schedule_t_now`）・確率モデル（`probability_models.py`）・軌道座標 z（`skip_pattern.logsnr_proxy_from_t_now`）のいずれにも依存しない。したがって実機でスケジュール捕捉が失敗する状況（`docs/SPEC-alpha.md` §5-2 の未検証項目）でも Manual Skip は独立して動作し、「HareSkip モードが動かないのはスケジュール捕捉の問題か、それとも Anima パッチ全体の問題か」を切り分ける診断ツールを兼ねる。
-- 実験装置としての基本思想: 曖昧な入力に対して「勝手にフォールバックして動く」のではなく「エラーを吐いて生成を止める」。実験でスキップ位置を取り違えたまま生成してしまう事故は、通常のクリエイティブ用途の「フル演算に劣化して安全側に倒れる」（`docs/SPEC-alpha.md` NF-2）とは要求が逆であり、Manual Skip 固有の方針として明記する。
+  - 副産物: Manual Skip のパース・検証・スキップ判定は sigma スケジュール捕捉（`forge_introspection.sampling_schedule_t_now`）・確率モデル（`probability_models.py`）・軌道座標 z（`skip_pattern.logsnr_proxy_from_t_now`）のいずれにも依存しない。したがって実機でスケジュール捕捉が失敗する状況でも Manual Skip は独立して動作し、「HareSkip モードが動かないのはスケジュール捕捉の問題か、それとも Anima パッチ全体の問題か」を切り分ける診断ツールを兼ねる。
+- 実験装置としての基本思想: 曖昧な入力に対して「勝手にフォールバックして動く」のではなく「エラーを吐いて生成を止める」（実際の挙動は §4 を参照）。実験でスキップ位置を取り違えたまま生成してしまう事故は、通常のクリエイティブ用途の「フル演算に劣化して安全側に倒れる」（`docs/SPEC-alpha.md` NF-2）とは要求が逆であり、Manual Skip 固有の方針として明記する。
 
 ---
 
@@ -42,9 +42,9 @@
 
 ---
 
-## 4. 検証仕様（エラーで生成中止）
+## 4. 検証仕様
 
-検証は `Script.before_process` フック（Auto Tea CSV のキュー投入処理が既に走っている、キュー投入後・生成開始前のタイミング）で行い、違反時は `RuntimeError` を送出して生成を中止する。これは Auto Tea mode の CSV パースエラー（`hareskip/script.py` `before_process`: `AutoTeaCsvError` を捕捉し `raise RuntimeError(f"Auto Tea CSV error: {exc}") from exc`）と同一の実績あるパターンであり、Forge UI 上にエラーが表示される。
+検証は `Script.before_process` フック（Auto Tea CSV のキュー投入処理が既に走っている、キュー投入後・生成開始前のタイミング）で行い、違反時は Auto Tea mode の CSV パースエラーと同じく `RuntimeError` を送出する。ただし Forge は `before_process` の例外を捕捉して生成を続けるため、スキップなしの画像が生成され、`Manual skipped_steps` は空になる（空欄で生成した画像と区別できない）。
 
 検証項目:
 
@@ -135,7 +135,7 @@ Manual Skip モード専用の infotext キーは最小限の2つのみとする
 
 **実装ステータス: 実装済み（2026-07-13）。実機検証: 完了（2026-07-13〜14）。** 本節は 2026-07-13 にユーザー承認された確定設計であり、実装済み。パーサ層は `hareskip/manual_skip.py` の `parse_manual_lines` / `validate_manual_lines`、本体フックは `hareskip/script.py`（`_prepare_manual_skip_run` / `_apply_manual_skip_seed_template` / `_apply_manual_skip_row_if_needed` / `_finish_manual_skip_run`）、テストは `tests/test_manual_skip.py`。
 
-**実機検証記録（2026-07-13〜14、出典 `experiment-HareSkip/EXPERIMENT-LOG.md`）**: 複数行機構（行展開・同一シード共有・per-pass 行差し替え・infotext 実現値）は実機（RTX 3080 Laptop、Anima baseV10、ER SDE / Beta / 30 steps / CFG 4 / 1536x1536）で検証完了した。3行スモークテスト（`10,11,12` / `14,15,16` / `18,19,20`）でコンソールログ上の行展開・全行同一シード（`manual_skip_seed_template`）・per-pass 行差し替え（`manual_skip_row_start` の index 1→2→3 遷移）を確認（2026-07-13）。翌日（2026-07-14）に2枚目画像の infotext `Manual skipped_steps: 14 15 16` を確認し、複数行機構の検証を完了。同日実施した不正行入力テスト（`Line N:` エラーによる fail-stop の検証）では、拡張自体は設計どおり `RuntimeError` を送出したが、Forge 本体側が例外を握り潰し生成を続行するという既知の制約が判明した（下記「既知の制約」参照）。
+**実機検証記録（2026-07-13〜14、出典 `experiment-HareSkip/EXPERIMENT-LOG.md`）**: 複数行機構（行展開・同一シード共有・per-pass 行差し替え・infotext 実現値）は実機（RTX 3080 Laptop、Anima baseV10、ER SDE / Beta / 30 steps / CFG 4 / 1536x1536）で検証完了した。3行スモークテスト（`10,11,12` / `14,15,16` / `18,19,20`）でコンソールログ上の行展開・全行同一シード（`manual_skip_seed_template`）・per-pass 行差し替え（`manual_skip_row_start` の index 1→2→3 遷移）を確認（2026-07-13）。翌日（2026-07-14）に2枚目画像の infotext `Manual skipped_steps: 14 15 16` を確認し、複数行機構の検証を完了。同日実施した不正行入力テスト（`Line N:` エラーによる fail-stop の検証）では、拡張自体は設計どおり `RuntimeError` を送出したが、Forge 本体側が例外を握り潰し生成を続行するという既知の制約が判明した（§4 参照）。
 
 さらに、2026-07-22〜29 の再キャリブレーション実験（第2段階・第3段階）では、Manual Skip 経路（Forge API 経由・1パターン=1リクエスト）が第2段階 1,260枚＋第3段階 450枚の計 1,700枚超の生成に使用され、いずれも完走した（固定コミット `b6164214` 製、infotext 全数検査で `Manual skipped_steps` の実現値がファイル名のスキップ集合と完全整合、出典 `experiment-HareSkip/EXPERIMENT-LOG.md` 2026-07-27・07-29エントリ）。
 
@@ -165,7 +165,7 @@ Manual Skip モード専用の infotext キーは最小限の2つのみとする
 
 #### 10.x.1 行リストの保持先
 
-全行を `before_process` でパースし、**全行を検証してから**（1行目でエラーが出ても即中断せず、全行を検証し尽くしてから）ジョブを開始する。不正な行があれば、その1-based行番号を名指ししたエラーで生成全体を中止する（§10.2 の要件通り）。
+全行を `before_process` でパースし、**全行を検証してから**ジョブを開始する。不正な行があれば、その1-based行番号を名指ししたエラーで生成全体を中止する（§10.2 の要件通り）。
 
 保持先は Auto Tea mode の p-attribute パターンを踏襲する。Auto Tea は `_prepare_auto_teacache_run`（`hareskip/script.py:576-611`）で以下の p-attribute 群に状態を保持している（precedent、`_AUTO_HARESKIP_P_ATTRS`, `hareskip/script.py:565-573`）:
 
@@ -200,10 +200,9 @@ Manual Skip v2 はこの構造をミラーするが、**適用箇所を `start_s
 _apply_ui_args(script_args)
 _apply_auto_teacache_seed_template(p)
 _apply_auto_teacache_row_if_needed(p)
-_apply_manual_skip_row_if_needed(p)      # 新設。start_sampling の後に置く
 if not STATE.active(): ...
 start_sampling(source)                   # reset_generation() 呼び出しを含む
-_apply_manual_skip_row_if_needed(p)      # ← ここ（reset_generation の後）
+_apply_manual_skip_row_if_needed(p)      # 新設（reset_generation の後）
 ...
 ```
 
@@ -229,7 +228,7 @@ STATE.manual_skip_parsed = rows[row_index]
 
 #### 10.x.4 Auto Teaとの併存ルール
 
-コード確認結果: **現状の Auto Tea 展開経路は `hareskip_mode` でゲートされていない**。
+以下は v2 実装前の状態で、下記ルール2で解消済み: **Auto Tea 展開経路は `hareskip_mode` でゲートされていない**。
 
 - `_prepare_auto_teacache_run`（`hareskip/script.py:586`）のガードは `if not (STATE.enabled and STATE.auto_teacache_enabled): return` — `auto_teacache_enabled` は独立したチェックボックス（`Enable Auto Tea mode`, `hareskip/script.py:256-260`）であり、`hareskip_mode` を見ていない。
 - `_apply_auto_teacache_row_if_needed`（`hareskip/script.py:676`）のガードも `if not rows or not STATE.auto_teacache_active or not STATE.hareskip_enabled: return` — 同様に `hareskip_mode` を見ていない。
@@ -239,7 +238,7 @@ STATE.manual_skip_parsed = rows[row_index]
 **ルール（v2 実装スコープに追加する）**:
 
 1. Manual multiline 展開は **`hareskip_mode == MODE_MANUAL` のときのみ**実行する（`_prepare_manual_skip_run` は既に `STATE.hareskip_mode == MODE_MANUAL` をチェックしている、`hareskip/script.py:623`。行展開の新設コードもこのガードを継承する）。
-2. Auto Tea 展開は **`hareskip_mode == MODE_TEACACHE` のときのみ**実行するよう、`_prepare_auto_teacache_run` のガードに `STATE.hareskip_mode == MODE_TEACACHE` を追加する。これは現状に対する**新規のモードゲート追加**であり、v2 実装スコープに含める（fail-stop 方針に沿った防御的変更であり、Auto Tea 単体の既存動作は `hareskip_mode` が既定値 `MODE_TEACACHE` である限り変わらない）。
+2. Auto Tea 展開は **`hareskip_mode == MODE_TEACACHE` のときのみ**実行する（実装済み。`_prepare_auto_teacache_run` のガードに条件を追加した）。
 3. 上記1・2を実装してもなお、両者が同時に `n_iter` を書き換えようとする状態を検出した場合（防御的チェック）は、警告ログを出したうえでエラーとして生成を中止する（fail-stop 方針、§2「勝手にフォールバックして動くのではなくエラーで止める」を踏襲）。
 
 #### 10.x.5 UI変更の具体点

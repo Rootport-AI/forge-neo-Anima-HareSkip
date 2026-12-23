@@ -3,7 +3,7 @@
 ``RuntimeState.hareskip_pattern_kwargs()`` is the single place where UI
 settings become ``generate_skip_pattern`` keyword arguments. It is pure and
 Forge-independent, so this file exercises the whole wiring without importing
-``patcher`` (which needs torch) or ``script`` (which needs gradio).
+``patcher`` or ``script`` (which needs gradio).
 """
 
 from __future__ import annotations
@@ -99,10 +99,10 @@ def test_exact_target_reaches_requested_skip_count():
     """Both new knobs reach the generator through hareskip_pattern_kwargs().
 
     Under the default streak limits (1/2/3) the reachable skip counts at
-    a = 0.55 on the reference schedule top out at 13, so the relaxed limits
-    are what make 15 attainable — i.e. this asserts the streak wiring as much
-    as the exact-target wiring. Impossible targets never raise (see
-    test_skip_pattern.test_exact_target_impossible_no_raise); this test is
+    a = 0.55 on the reference schedule top out at 13 for this seed, so the
+    relaxed limits are what make 15 attainable — i.e. this asserts the streak
+    wiring as much as the exact-target wiring. Impossible targets never raise
+    (see test_skip_pattern.test_exact_target_impossible_no_raise); this test is
     about a reachable one.
     """
     args = _dummy_apply_options_args()
@@ -121,8 +121,8 @@ def test_exact_target_reaches_requested_skip_count():
 
 def test_default_streaks_cannot_reach_15_at_a055():
     # Documents why the test above relaxes the limits: with 1/2/3 the target
-    # is out of reach and generate_skip_pattern returns the nearest attempt
-    # rather than raising.
+    # is out of reach for this seed and generate_skip_pattern returns the
+    # nearest attempt rather than raising.
     s = state.RuntimeState()
     s.hareskip_exact_target = 15
     pat = sp.generate_skip_pattern(

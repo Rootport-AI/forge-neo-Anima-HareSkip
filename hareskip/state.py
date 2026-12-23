@@ -287,8 +287,8 @@ class RuntimeState:
     hareskip_image_seed: Optional[int] = None
     # Manual Skip mode: raw comma-separated step text from the UI, and the
     # validated 1-based step list parsed from it at generation start (set in
-    # before_process after validate_manual_steps succeeds; None until then and
-    # between generations). The patcher reads the parsed list, not the raw text.
+    # before_process after validate_manual_steps succeeds). The patcher reads
+    # the parsed list, not the raw text.
     manual_skip_steps: str = ""
     manual_skip_parsed: Optional[list] = None
     # Per-step flow-time (t_now) schedule captured for this generation.
@@ -516,8 +516,7 @@ class RuntimeState:
         self.hareskip_exact_target = _clamp_int_default(
             hareskip_exact_target, 0, 999, 0
         )
-        # Unknown model names (e.g. from an old infotext) fall back to the
-        # default rather than raising.
+        # Unknown model names fall back to the default rather than raising.
         self.hareskip_probability_model = (
             hareskip_probability_model
             if hareskip_probability_model in PROBABILITY_MODELS
@@ -541,9 +540,9 @@ class RuntimeState:
 
         Collects every UI-configurable generation knob into one mapping so
         ``patcher`` only has to spread it. Pure and Forge-independent, so the
-        wiring can be tested without going through the patcher (which imports
-        torch). ``exact_target`` is 0-means-disabled in the state and None in
-        the generator API.
+        wiring can be tested without going through the patcher.
+        ``exact_target`` is 0-means-disabled in the state and None in the
+        generator API.
         """
         return {
             "probability_model": self.hareskip_probability_model,

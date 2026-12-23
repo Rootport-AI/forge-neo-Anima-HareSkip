@@ -703,9 +703,7 @@ class Script(scripts.Script):
             raise
         # Manual Skip validation runs after UI args are applied (inside
         # _prepare_auto_teacache_run -> _apply_ui_args). Mirrors the Auto Tea
-        # error path: parse + validate against the concrete p.steps, and abort
-        # generation with a RuntimeError (surfaced in the Forge UI) on any
-        # invalid input rather than silently degrading to full compute.
+        # error path.
         try:
             _prepare_manual_skip_run(p)
         except ManualSkipError as exc:
@@ -845,14 +843,14 @@ def _prepare_manual_skip_run(p) -> None:
     """Parse + validate the multiline Manual Skip input against the run's p.steps.
 
     No-op unless HareSkip is enabled and the Manual Skip mode is selected.
-    Each non-blank line is one job (§10.2): all lines are parsed and validated
-    up front, then the job is expanded by multiplying ``p.n_iter`` by the line
-    count (mirroring Auto Tea's row expansion). All lines share one seed
-    template. On success stores the first line's validated 1-based list on
-    STATE.manual_skip_parsed (per-pass row selection in
-    ``_apply_manual_skip_row_if_needed`` then rewrites it for each subsequent
-    line); leaves it None / [] otherwise. Raises ManualSkipError on invalid
-    input, which before_process turns into a RuntimeError.
+    Each non-blank line is one job (``docs/ManualSkip-spec.md`` §10.2): all
+    lines are parsed and validated up front, then the job is expanded by
+    multiplying ``p.n_iter`` by the line count (mirroring Auto Tea's row
+    expansion). All lines share one seed template. On success stores the first
+    line's validated 1-based list on STATE.manual_skip_parsed (per-pass row
+    selection in ``_apply_manual_skip_row_if_needed`` then rewrites it for each
+    subsequent line); leaves it None / [] otherwise. Raises ManualSkipError on
+    invalid input, which before_process turns into a RuntimeError.
     """
     STATE.manual_skip_parsed = None
     _clear_manual_skip_p_attrs(p)
@@ -1168,10 +1166,10 @@ def _apply_ui_args(script_args) -> None:
     A payload with at least ``EXPECTED_UI_ARG_COUNT`` entries is applied as
     before. A payload from before the 2026-09-01 five-argument append (length
     in ``[LEGACY_MIN_UI_ARG_COUNT, EXPECTED_UI_ARG_COUNT)``) is accepted with
-    the missing trailing arguments left to ``apply_options``' own defaults,
-    which reproduce the pre-v0.2 behaviour (streaks 1/2/3, exact target off,
-    default probability model); a single warning is emitted. Shorter payloads
-    keep the old fallback to shared settings.
+    the missing trailing arguments left to ``apply_options``' own defaults
+    (streaks 1/2/3 and exact target off as before, but the current default
+    probability model); a single warning is emitted. Shorter payloads keep the
+    old fallback to shared settings.
     """
     global _ui_arg_count_warned
     if len(script_args) >= _EXPECTED_UI_ARG_COUNT:
@@ -1304,7 +1302,7 @@ def _apply_infotext_metadata(p) -> None:
     """Write mode-independent + mode-selected (non-pattern) infotext keys.
 
     Called from ``_begin_generation`` (``process_before_every_sampling``),
-    i.e. before sampling starts. The HareSkip mode's realized skip pattern
+    i.e. before sampling starts. The HareSkip mode's planned skip pattern
     does not exist yet at this point (it is generated lazily on the first
     patched forward call during sampling) — those keys are written later by
     ``_apply_hare_pattern_infotext`` from the ``postprocess_image`` hook,
@@ -1384,13 +1382,12 @@ def _apply_infotext_metadata(p) -> None:
 
 
 def _apply_hare_pattern_infotext(p) -> None:
-    """Write the realized HareSkip pattern's infotext keys, once it exists.
+    """Write the active mode's skipped-steps infotext keys.
 
-    HareSkip mode only: the skip pattern is generated lazily on the first
-    patched Anima forward call, so it is not available until sampling has
-    started. This runs from ``postprocess_image`` (per-image, after
-    sampling, before the PNG is saved by Forge) so the pattern keys still
-    land in the saved image's metadata.
+    ``Hare skipped_steps`` is the planned pattern; the Tea and Manual keys are
+    the realized skips. This runs from ``postprocess_image`` (per-image, after
+    sampling, before the PNG is saved by Forge) so the keys still land in the
+    saved image's metadata.
     """
     if not STATE.hareskip_enabled:
         return
@@ -1772,7 +1769,7 @@ def _resolve_recommendation(sampler: str, scheduler: str, steps: int) -> dict:
 def _hareskip_apply_recommended_ui(sampler: str, scheduler: str, steps: int):
     """gradio-facing wrapper around ``_resolve_recommendation``.
 
-    Returns 9 outputs in this fixed order: formula value; prediction_strength
+    Returns outputs in this fixed order: formula value; prediction_strength
     value+interactive; slope_ema_smoothing value+interactive;
     use_prediction_after_progress value+interactive;
     apply_prediction_from_skip value+interactive; taylor2_curve_strength
@@ -1854,9 +1851,9 @@ def _estimate_skip_count(
 
     Monte Carlo over ``_HARE_ESTIMATE_SEEDS`` deterministic seeds against
     ``reference_schedule.REFERENCE_T_NOW`` (display only — never the sampling
-    path). When ``exact_target`` is enabled the generator re-rolls until it
-    hits that count, so the answer is known without sampling and the loop is
-    short-circuited. Inputs are expected pre-normalised by the caller.
+    path). An enabled ``exact_target`` is returned as is, even if it is
+    unreachable: the generator gives up after ``max_resample`` tries and keeps
+    the nearest. Inputs are expected pre-normalised by the caller.
     """
     if exact_target > 0:
         return float(exact_target)

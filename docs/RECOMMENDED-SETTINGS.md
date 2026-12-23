@@ -48,7 +48,7 @@ ResRefine アコーディオンの formula ドロップダウン直上にある�
 
 この2値は「触らない」設定ではなく、全行に明示的に含まれている。理由は、
 較正キャンペーンがこの2つの ResRefine 引数を**キャンペーン全体で固定して**
-実施したため(STAGE5-SCAN1-HANDOFF §1「その他の ResRefine 引数は既定値
+実施したため(STAGE5-SCAN1-GENERATION-HANDOFF §1「その他の ResRefine 引数は既定値
 固定」)。このボタンは「推奨設定」を名乗る以上、formula/strength/smoothing
 だけでなく較正時の条件そのものを再現する必要がある。
 

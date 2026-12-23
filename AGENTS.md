@@ -2,7 +2,7 @@
 
 This repository is a Forge Neo extension named `HareSkip`, forked from `UjiCache`.
 
-Use this file as the short orientation. The canonical design spec for the stochastic skip-density mode is `docs/HareSkip-design.md`.
+Use this file as the short orientation. The current behavior is specified in `docs/SPEC-alpha.md` (in Japanese); `docs/HareSkip-design.md` is the frozen original design.
 
 ## Current State
 
@@ -15,7 +15,7 @@ Use this file as the short orientation. The canonical design spec for the stocha
 
 Implemented runtime patch:
 
-- `hareskip` (patches `backend.nn.anima.Anima._forward` / `.forward`)
+- `hareskip` (patches `backend.nn.anima.Anima.forward`; the patcher looks for `_forward` first, but neither `b6164214` nor `8b582a82` has it)
 
 Retained UI:
 
@@ -24,7 +24,7 @@ Retained UI:
 - Mode selector: `gr.Radio(["HareSkip", "TeaCache", "Manual Skip"], elem_id="hareskip-mode")`, default `HareSkip`, exclusive
 - HareSkip-mode group (`hare-*` controls): aggressiveness slider, skip seed offset, expected-skip estimate, and the dual-thumb Skip window (`hare-skip-window`) / Zone boundaries (`hare-zone-boundaries`) `gradio_rangeslider.RangeSlider` controls (plain start/end/low/high `gr.Slider` fallback when RangeSlider is unavailable)
 - TeaCache-mode group (`tea-*` controls): preset, threshold, coefficient profile, `p_Anima(x)` display, start/end percent, max skip streak, force full interval, Auto Tea mode sub-accordion
-- Manual Skip-mode group (`hareskip/manual_skip.py`): a single `Manual skip steps` text box (comma-separated 1-based step numbers); parsed/validated against the run's `p.steps` in `before_process`, aborting with a `RuntimeError` on bad input
+- Manual Skip-mode group (`hareskip/manual_skip.py`): a single `Manual skip steps` text box (one comma-separated list of 1-based step numbers per line, one image per line); parsed/validated against the run's `p.steps` in `before_process`, raising `RuntimeError` on bad input, which Forge logs and then carries on without skips
 - ResRefine section (`resrefine-*` controls, always visible regardless of mode): formula, prediction strength, Taylor2 curve strength, slope/curve EMA smoothing, use-prediction-after-progress, apply-prediction-from-skip, cache device
 - Sub-accordion: `Debug log mode`
 
@@ -43,8 +43,8 @@ Also removed in this fork: the legacy metadata clearer helper and its call site 
 ## Important Rules
 
 - Preserve baseline behavior when `Enable HareSkip` is off.
-- The first model call must always be full calculation, in both modes.
-- Do not allow cache/prediction use when `previous_residual` is missing, in either mode.
+- The first model call must always be full calculation, in all modes.
+- Do not allow cache/prediction use when `previous_residual` is missing, in any mode.
 - Restore monkey patches on disable, unsupported model, unload, and degraded paths.
 - Do not silently fail. Log degraded or fallback reasons with the `[HareSkip]` prefix.
 - All user-visible step numbering in logs and infotext is 1-based, matching Forge's `Sampling steps` count (e.g. `step=10/30`). Internal step indices are stored 0-based and converted (`+1`) only at output time — never change the stored representation to fix a display.
@@ -65,7 +65,7 @@ The UI arguments produced by `hareskip/script.py` `ui()` must stay in lockstep a
 
 If any of the three drifts out of sync, generation options are silently applied to the wrong slots — this is the single highest-risk failure mode in this codebase. `script.py` sets `_EXPECTED_UI_ARG_COUNT` from `constants.EXPECTED_UI_ARG_COUNT`. Currently there are **39 arguments** (the original 26 pre-fork arguments keep their positions; `hareskip_mode`, `hareskip_aggressiveness`, `hareskip_skip_seed_offset`, then the four skip-window / zone-boundary scalars `hareskip_window_start`, `hareskip_window_end`, `hareskip_zone_low`, `hareskip_zone_high`, then `manual_skip_steps` (34th), and finally the five HareSkip v0.2 arguments `hareskip_streak_danger`, `hareskip_streak_middle`, `hareskip_streak_safe`, `hareskip_exact_target`, `hareskip_probability_model` are appended at the end, added 2026-09-01 — all earlier positions are unchanged).
 
-**Backward compatibility for pre-v0.2 payloads**: `script._apply_ui_args` accepts a payload of length `[constants.LEGACY_MIN_UI_ARG_COUNT, EXPECTED_UI_ARG_COUNT)` (34 to 38) by calling `apply_options` with only the entries it received — the missing trailing arguments fall back to `apply_options`' own keyword defaults, which reproduce the pre-v0.2 behaviour (streak limits 1/2/3, exact target disabled, default probability model). A warning is logged once per session. Anything shorter than `LEGACY_MIN_UI_ARG_COUNT` still falls back to `STATE.refresh_settings()` as before. This exists so already-completed experiment campaigns' fixed 34-argument API payloads (`experiment-HareSkip/tools/Invoke-*.py`) keep working unmodified.
+**Backward compatibility for pre-v0.2 payloads**: `script._apply_ui_args` accepts a payload of length `[constants.LEGACY_MIN_UI_ARG_COUNT, EXPECTED_UI_ARG_COUNT)` (34 to 38) by calling `apply_options` with only the entries it received — the missing trailing arguments fall back to `apply_options`' own keyword defaults: streak limits 1/2/3 and exact target off, as before, but the *current* default probability model (`monotone_saturate_v0.1`; it was `sigmoid_band_v0.1` in the 34-argument era). A warning is logged once per session. Anything shorter than `LEGACY_MIN_UI_ARG_COUNT` still falls back to `STATE.refresh_settings()` as before. This exists so already-completed experiment campaigns' fixed 34-argument API payloads (`experiment-HareSkip/tools/Invoke-*.py`) keep working unmodified.
 
 `tests/test_arg_sync.py` enforces this statically and without importing gradio or Forge:
 
@@ -80,12 +80,12 @@ When adding/removing a UI control wired to settings, update all three (the `ui()
 
 `hareskip/patcher.py` `_hareskip_forward_body` is the single seam where the three skip-decision strategies diverge; everything else (embed, t_embedder, blocks loop, final_layer, unpatchify, ResRefine residual application) is shared.
 
-- **Shared force-full checks first.** `_shared_force_full_reason` (mirrors `first_call` / `missing_residual` from `_tea_force_full_reason`) is evaluated *before* any mode's own decision logic, in all three modes, so a skip can never be applied before a residual exists for that slot.
+- **Shared force-full checks first.** `_shared_force_full_reason` (`first_call` / `missing_residual`) is evaluated *before* the mode's own decision logic in HareSkip and Manual Skip; TeaCache makes the same checks in `_tea_force_full_reason`. So a skip can never be applied before a residual exists for that slot.
 - **TeaCache path is bit-identical.** When `STATE.hareskip_mode == MODE_TEACACHE`, the original accumulator/threshold/`_tea_force_full_reason` path runs unchanged (renamed only).
 - **HareSkip path dispatches through `STATE.hareskip_pattern`.** When `STATE.hareskip_mode == MODE_HARESKIP`, `_hareskip_should_calc(step_index)` consults the per-generation `SkipPattern` (see below) instead of the accumulator. HareSkip mode does not consult Tea-only force-full reasons (`outside_progress` / `force_full_interval` / `max_skip_streak`) — streak and window logic belong to the pattern itself.
 - **Manual Skip path is a fixed set membership.** When `STATE.hareskip_mode == MODE_MANUAL`, a step is skipped iff its 1-based index is in the validated `STATE.manual_skip_parsed` list — no pattern, window, zone, streak, or probability machinery. The shared force-full checks still run first (`first_call` / `missing_residual`).
-- **Exceptions must never propagate out of `_hareskip_should_calc`.** The whole body is wrapped in try/except and returns `True` (full calculation) on any error, logging at most once per generation (`hareskip_should_calc_failed`). This is required because the outer patched forward (`hareskip_forward`) itself falls back to the original unpatched `Anima.forward` on any exception escaping `_hareskip_forward_body` — HareSkip decision logic must never trigger that outer fallback path; it should degrade internally instead.
-- HareSkip mode also skips the modulated-input + rel_l1 computation entirely (it doesn't need it), except when calibration capture is active (a Tea-oriented debug feature that still needs rel_l1 and forces full compute every step in either mode).
+- **Exceptions must never propagate out of `_hareskip_should_calc`.** The whole body is wrapped in try/except and returns `True` (full calculation) on any error, logging `hareskip_should_calc_failed` within the budget of 12 lines per sampling pass that it shares with other per-call logs. This is required because the outer patched forward (`hareskip_forward`) itself falls back to the original unpatched `Anima.forward` on any exception escaping `_hareskip_forward_body` — HareSkip decision logic must never trigger that outer fallback path; it should degrade internally instead.
+- HareSkip and Manual Skip also skip the modulated-input + rel_l1 computation entirely (they don't need it), except when calibration capture is active (a Tea-oriented debug feature that still needs rel_l1 and forces full compute every step in every mode).
 
 ## Schedule Acquisition
 
@@ -113,7 +113,7 @@ The design spec's formula (`sigmoid_band_v0.1` in `probability_models.py`) is ex
    - `params_from_aggressiveness(a: float) -> dict` — map the aggressiveness slider to a parameter dict.
    - `skip_probability(z: float, params: dict) -> float` — map trajectory coordinate `z` and the params dict to a probability clamped to `[0, 1]`.
 2. Register it: `probability_models.register("my_model_vX", MyModel())`.
-3. Pass `probability_model="my_model_vX"` to `generate_skip_pattern(...)` (currently wired from `STATE.hareskip_probability_model`, not yet exposed as a UI control).
+3. Pass `probability_model="my_model_vX"` to `generate_skip_pattern(...)` (currently wired from `STATE.hareskip_probability_model`).
 
 Nothing in `skip_pattern.py` needs to change — `generate_skip_pattern` looks the model up by name via `probability_models.get_model`.
 
@@ -123,14 +123,14 @@ Nothing in `skip_pattern.py` needs to change — `generate_skip_pattern` looks t
 - `hareskip/state.py`: settings snapshot, `RuntimeState`, `TEA_PRESET_REGISTRY`, `apply_options`.
 - `hareskip/patcher.py`: HareSkip monkey patch implementation, mode dispatch, and restore logic.
 - `hareskip/skip_pattern.py`: pure stochastic pattern generation (skip window, zones, streak constraint, seed derivation).
-- `hareskip/probability_models.py`: pure skip-probability model registry (`sigmoid_band_v0.1` built in).
+- `hareskip/probability_models.py`: pure skip-probability model registry (default `monotone_saturate_v0.1`).
 - `hareskip/manual_skip.py`: pure Manual Skip step-list parsing/validation (`parse_manual_steps` / `validate_manual_steps`, `ManualSkipError`).
 - `hareskip/resrefine.py`: residual prediction/validation/EMA, extracted from the patcher.
 - `hareskip/forge_introspection.py`: sigma-schedule and model-structure introspection helpers.
 - `hareskip/diagnostics.py`: console snapshots and summaries.
 - `hareskip/calibration_capture.py`: calibration-pair JSONL capture for TeaCache coefficient re-fitting.
 - `hareskip/auto_teacache.py`: Auto Tea mode CSV parsing and row application (renamed from the predecessor's equivalent auto mode).
-- `docs/HareSkip-design.md`: canonical stochastic skip-density design spec and acceptance criteria.
+- `docs/HareSkip-design.md`: original stochastic skip-density design and acceptance criteria.
 
 ## Forge Neo Gotcha
 

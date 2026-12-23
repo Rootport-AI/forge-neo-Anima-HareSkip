@@ -160,8 +160,8 @@ def test_model_choice_changes_the_estimate():
 
 
 def test_estimate_updates_helper_is_callable():
-    # gr.update is stubbed to return None in tests; we only assert the
-    # 10-argument signature the wiring relies on does not blow up.
+    # We only assert the 10-argument signature the wiring relies on does not
+    # blow up.
     script._hareskip_estimate_updates(
         0.55, 0.05, 0.95, -4.0, 0.0, 1, 2, 3, "monotone_saturate_v0.1", 0
     )

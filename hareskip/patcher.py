@@ -802,9 +802,10 @@ def _hareskip_should_calc(step_index: int) -> bool:
     """HareSkip per-step decision: True to compute fully, False to skip.
 
     The whole body is wrapped in try/except and returns True on any error,
-    logging it at most once. It MUST NOT propagate — the outer patched forward
-    falls back to the original Anima forward on any exception, and HareSkip
-    decision logic must never trigger that path.
+    logged within the 12-line budget shared with the per-call logs. It MUST NOT
+    propagate — the outer patched forward falls back to the original Anima
+    forward on any exception, and HareSkip decision logic must never trigger
+    that path.
 
     Without a pattern every step is computed in full and
     ``hareskip_schedule_unavailable`` is logged once, with ``no_image_seed``,
@@ -848,10 +849,8 @@ def _manual_should_calc(step_index: int) -> bool:
 
     Reads the validated 1-based skip list on STATE (set in before_process).
     ``step_index`` is 0-based, so a step is skipped when ``step_index + 1`` is
-    in the list. Wrapped in try/except returning True (full compute) on any
-    error and logging it at most once; like ``_hareskip_should_calc`` it MUST
-    NOT propagate, or the outer patched forward would fall back to the original
-    Anima forward. No pattern / probability / schedule dependency.
+    in the list. Errors are handled and logged as in ``_hareskip_should_calc``
+    and MUST NOT propagate. No pattern / probability / schedule dependency.
     """
     try:
         parsed = STATE.manual_skip_parsed

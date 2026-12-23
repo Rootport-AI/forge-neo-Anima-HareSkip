@@ -2,9 +2,7 @@
 
 > This document applies to HareSkip's **TeaCache mode** (formerly UjiCache). It is the **canonical coefficient reference for TeaCache mode** — the presets below are wired into `hareskip/state.py` (`TEA_PRESET_REGISTRY`). Content below is otherwise unchanged from the original UjiCache-era note.
 
-> UjiCache の Coefficient profile に追加するためのプリセット名 + 多項式係数の一覧。
-> 現状のプリセットは「Anima 2B 30step first_block_shift」(daraskme 氏 ComfyUI 版)と
-> 「Identity Estimate」(p(x)=x)の 2 つのみ。本表はそこへ追加する 24 プリセット。
+> Coefficient profile のプリセット名 + 多項式係数の一覧(24 プリセット)。
 >
 > - 全係数 **deg=4**(daraskme と同次数)。配列は最高次→定数(x⁴, x³, x², x¹, 定数)。
 >   `numpy.polyfit` 出力そのまま。UjiCache の `coefficients` に貼れる。

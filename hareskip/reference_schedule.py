@@ -6,7 +6,7 @@ key ``["trajectory"]`` — the ``t_now`` values of the ER SDE-Beta schedule at
 2026-09-01; the values below are transcribed to 9 decimals.
 
 DISPLAY ONLY. This table must never be fed into the sampling path: the real
-per-run schedule comes from the sampler via ``patcher.py``. It exists so the
+per-run schedule comes from the sampler via ``callbacks.py``. It exists so the
 UI can answer "roughly how many steps would this setting skip?" before a run
 starts, on a fixed, reproducible yardstick. Any number rendered from it is
 therefore labelled with ``REFERENCE_SCHEDULE_LABEL`` so the user knows it is

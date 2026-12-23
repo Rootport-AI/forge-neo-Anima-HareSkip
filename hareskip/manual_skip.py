@@ -6,17 +6,17 @@ Forge-independent parts of ``state.py``).
 
 Manual Skip mode is the third exclusive skip-strategy mode (alongside HareSkip
 and TeaCache). Instead of a stochastic pattern or an accumulator decision, the
-experimenter types a comma-separated list of 1-based step numbers to skip. The
-list is parsed here and validated against the concrete ``p.steps`` of the run.
+experimenter types comma-separated lists of 1-based step numbers to skip, one
+list per line. They are parsed here and validated against the concrete
+``p.steps`` of the run.
 
 Design intent (see ``docs/ManualSkip-spec.md`` §2): this is experiment
-apparatus, not a creative convenience. Ambiguous input must raise an error and
-abort generation rather than silently falling back to full compute — the
-opposite of the "degrade safely to full compute" rule that governs the other
-modes. All error messages are human-readable because they surface directly in
-the Forge UI (raised as ``RuntimeError`` from ``Script.before_process``).
+apparatus, not a creative convenience, so bad input must raise an error rather
+than fall back silently to full compute. The extension does raise (as
+``RuntimeError`` from ``Script.before_process``), but Forge catches and logs
+that exception and generates without skips.
 
-Division of responsibility between the two functions:
+Division of responsibility:
   * ``parse_manual_steps`` — syntax only. Splits on commas, tolerates
     whitespace, empty tokens and trailing commas, deduplicates, and returns a
     sorted list. Raises ``ManualSkipError`` for any non-numeric token. It does
@@ -36,10 +36,8 @@ from __future__ import annotations
 class ManualSkipError(ValueError):
     """Raised for invalid Manual Skip input.
 
-    Carries a human-readable message (via the standard ``ValueError`` args)
-    because it is surfaced verbatim in the Forge UI. ``script.before_process``
-    catches it and re-raises as ``RuntimeError`` to abort generation, mirroring
-    the Auto Tea CSV error path.
+    ``script.before_process`` re-raises it as ``RuntimeError``, mirroring the
+    Auto Tea CSV error path.
     """
 
 
@@ -160,9 +158,7 @@ def validate_manual_lines(
     ``Line {physical_line_no}:`` prefix so the offending line is named.
 
     Raises on the FIRST invalid line (mirrors the Auto Tea CSV parser, which
-    raises on the first bad row). Because validation runs in ``before_process``
-    before generation starts, a single bad line aborts the whole job — no
-    partial execution (§10.2). Returns ``None`` on success.
+    raises on the first bad row). Returns ``None`` on success.
     """
     for physical_line_no, steps in parsed:
         try:

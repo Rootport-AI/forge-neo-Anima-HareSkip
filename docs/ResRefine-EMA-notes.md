@@ -6,11 +6,11 @@
 
 ## What ResRefine is
 
-ResRefine is the shared residual-prediction layer used on **skipped steps** in both TeaCache mode
-and HareSkip mode. When a step's real diffusion residual isn't recomputed, ResRefine decides what
+ResRefine is the shared residual-prediction layer used on **skipped steps** in all three modes
+(HareSkip, TeaCache, Manual Skip). When a step's real diffusion residual isn't recomputed, ResRefine decides what
 residual to substitute: either the last real residual verbatim, or a predicted residual
-extrapolated from recent history. It lives outside both mode groups in the UI ("ResRefine
-(residual prediction)" accordion) because both modes route skipped-step residuals through it.
+extrapolated from recent history. It lives outside the mode groups in the UI ("ResRefine
+(residual prediction)" accordion) because all modes route skipped-step residuals through it.
 
 On every **full-calculation step**, the real residual is recorded into a short per-slot history
 (`residual_history`, capped at 5 entries) and used to update the EMA velocity/acceleration state.
@@ -30,7 +30,7 @@ Controlled by `Prediction formula` (`resrefine_formula`):
 
 Without EMA smoothing (`Slope EMA Smoothing = 0`), `velocity`/`acceleration` are derived directly
 from Lagrange interpolation over the last 2 (linear) or 3 (Taylor2) recorded residuals for the
-target `step_index`, rather than from the EMA state described below.
+target time `tau = 1 - t_now`, rather than from the EMA state described below.
 
 ## Slope/Curve EMA smoothing
 
@@ -47,7 +47,7 @@ ResRefine switches to EMA-smoothed velocity/acceleration instead of raw Lagrange
   smoothing only "kicks in" (i.e. blends rather than resets) once a prior EMA value of matching
   shape already exists.
 - On a skip step, `Linear`/`Taylor2` then predict using `velocity_ema` (and `acceleration_ema`
-  for Taylor2) projected forward by `dt_pred = step_index - last_recorded_step_index`. If
+  for Taylor2) projected forward by `dt_pred = tau - last_recorded_tau`. If
   `velocity_ema` isn't ready yet, or acceleration is missing for Taylor2, prediction falls back
   (Taylor2 degrades to its linear term when only acceleration is missing).
 
@@ -81,7 +81,7 @@ Every prediction is passed through `_resrefine_validate_prediction` before use:
 - The result must be convertible to the previous residual's device/dtype.
 
 ResRefine falls back to the last real residual (verbatim reuse) whenever: there is no
-`previous_residual`; the formula is `Reuse`; prediction isn't yet allowed (progress/streak gates);
+`previous_residual`; `t_now` is missing; the formula is `Reuse`; prediction isn't yet allowed (progress/streak gates);
 history is insufficient or has a shape mismatch; EMA velocity isn't ready; the norm guard trips;
 or any other numeric/dtype error occurs during prediction.
 

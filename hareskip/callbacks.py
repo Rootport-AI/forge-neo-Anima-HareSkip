@@ -18,7 +18,7 @@ _registered = False
 # as the main txt2img/img2img UI is built; the recommended-settings button
 # reads from this registry at ui() time rather than owning its own capture
 # callback, mirroring ControlNet's on_after_component + elem_id filter
-# approach (controlnet.py:611,946 in the Forge codebase).
+# approach.
 CORE_COMPONENTS: dict[str, object] = {}
 
 _CORE_COMPONENT_ELEM_IDS = (
@@ -43,12 +43,10 @@ def on_after_component(component, **kwargs) -> None:
 def _reset_for_reload() -> None:
     """Undo register_callbacks()'s registration state ahead of a Reload UI.
 
-    Reload UI clears every previously registered script_callbacks callback,
-    but the ``_registered`` guard above (and CORE_COMPONENTS) survive because
-    this module stays cached in sys.modules — so without this reset,
-    register_callbacks() would see ``_registered`` already True post-reload
-    and skip re-registering everything, silently going dark. This mirrors
-    ControlNet's on_before_reload(reset) (controlnet.py:612).
+    Known issue (docs/SPEC-alpha.md §5): nothing calls register_callbacks()
+    again after the reload, because hareskip/script.py, which calls it at
+    import, stays cached in sys.modules. The callbacks are gone until Forge
+    restarts.
     """
     global _registered
     _registered = False

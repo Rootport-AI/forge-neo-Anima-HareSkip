@@ -22,8 +22,8 @@ EXPERIMENT-LOG and the HF dataset ``Rootport/HareSkip-calibration``):
 ``use_prediction_after_progress=0.0`` and ``apply_prediction_from_skip=2``
 are included in every row (not left as "don't touch") because the
 calibration campaign fixed both of these ResRefine arguments for the whole
-campaign (STAGE5-SCAN1-HANDOFF §1: "other ResRefine arguments held at
-defaults"). Since this button claims to apply "recommended settings", it
+campaign (STAGE5-SCAN1-GENERATION-HANDOFF §1: "other ResRefine arguments held
+at defaults"). Since this button claims to apply "recommended settings", it
 should reproduce the calibrated condition exactly, not just the formula and
 its own strength/smoothing.
 

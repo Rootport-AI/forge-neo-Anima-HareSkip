@@ -1,7 +1,7 @@
 {
-  "description": "ResRefine \"Load recommended settings\" button lookup table (hareskip/recommended_settings.py:RECOMMENDED_SETTINGS). Matching is exact-string (sampler, scheduler); no entry means the button falls back to Reuse (residual only). use_prediction_after_progress and apply_prediction_from_skip are included in every row because the calibration campaign held both fixed for the whole campaign (STAGE5-SCAN1-HANDOFF §1) — the button reproduces the calibrated condition exactly, not just formula/strength/smoothing.",
+  "description": "ResRefine \"Load recommended settings\" button lookup table (hareskip/recommended_settings.py:RECOMMENDED_SETTINGS). Matching is exact-string (sampler, scheduler); no entry means the button falls back to Reuse (residual only). use_prediction_after_progress and apply_prediction_from_skip are included in every row because the calibration campaign held both fixed for the whole campaign (STAGE5-SCAN1-GENERATION-HANDOFF §1) — the button reproduces the calibrated condition exactly, not just formula/strength/smoothing.",
   "source_module": "hareskip/recommended_settings.py",
-  "calibration_campaign": "第5段階応答曲面キャコヘーン（stage-5 response-surface campaign）, 2026-09-05 - 2026-09-14",
+  "calibration_campaign": "第5段階応答曲面キャンペーン（stage-5 response-surface campaign）, 2026-09-05 - 2026-09-14",
   "calibration_dataset": "https://huggingface.co/datasets/Rootport/HareSkip-calibration",
   "count": 2,
   "rows": [

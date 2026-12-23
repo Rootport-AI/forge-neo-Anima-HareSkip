@@ -20,9 +20,10 @@ namespace) exposing two callables::
         probability clamped to [0, 1].
 
 To add a future formula, define an object with those two callables and call
-``register("my_model_vX", MyModel())``. Nothing else in HareSkip needs to
-change; ``generate_skip_pattern(..., probability_model="my_model_vX")`` will
-pick it up via ``get_model``.
+``register("my_model_vX", MyModel())``;
+``generate_skip_pattern(..., probability_model="my_model_vX")`` will pick it
+up via ``get_model``. The UI estimate also needs the keys ``p_cap``,
+``z_enter`` and ``tau_enter`` in the params dict.
 """
 
 import math
@@ -152,7 +153,7 @@ class MonotoneSaturateV0_1:
     =================
     ``experiment-HareSkip/v02-proposal/r2/derivation_r2.json`` ->
     ``final_params.mono_r2`` (stage-4 recalibration campaign, 2026-07..09;
-    p_cap fit shared with ``sigmoid_band_v0.2``'s z_enter/tau_enter).
+    z_enter/tau_enter shared with ``sigmoid_band_v0.2``).
     On the Beta 30-step (Shift 3) reference schedule with the default skip
     window and zone streak limits, a = 0.2 / 0.55 / 0.9 yields roughly
     5 / 10 / 15 skipped steps.
@@ -197,8 +198,8 @@ class SigmoidBandV0_2(SigmoidBandV0_1):
     Calibration canon:
     ``experiment-HareSkip/v02-proposal/r2/derivation_r2.json`` ->
     ``final_params.v02_r2``. Registered for A/B comparison and rollback; the
-    default model is ``monotone_saturate_v0.1``. ``sigmoid_band_v0.1`` is
-    left untouched so older images stay reproducible.
+    default model is ``monotone_saturate_v0.1``. Do not change
+    ``sigmoid_band_v0.1``.
     """
 
     name = "sigmoid_band_v0.2"

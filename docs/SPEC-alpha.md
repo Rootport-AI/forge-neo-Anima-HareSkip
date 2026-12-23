@@ -1,11 +1,10 @@
 # HareSkip α版 統合仕様書（要件定義・設計・仕様）
 
 - 作成日: 2026-07-10（α+1・Manual Skip mode 追加後に更新。2026-09-01 に HareSkip v0.2（monotone 既定化・streak スライダー・推定本数表示・exact-target 欄）反映のため更新）
-- HEAD コミット: `f16ccadb61a455a4614f0f24fc330a395261abbd`
 - 対象: HareSkip 0.1.0（α版＋α+1＋v0.2、Forge Neo 拡張、Anima base 向けステップスキップ推論）
-- 設計正典: [`docs/HareSkip-design.md`](HareSkip-design.md)（本書はこれを参照し、内容を重複させない）
+- 原設計書（凍結）: [`docs/HareSkip-design.md`](HareSkip-design.md)（本書はこれを参照し、内容を重複させない）
 
-本書は要件定義・アーキテクチャ設計・仕様を 1 本にまとめた統合資料である。すべての数値・キー名・関数名はリポジトリの実コード（`hareskip/*.py`, `tests/*`, HEAD=`f16ccad`）で確認した値を記載する。計画書と実装が食い違う箇所は実装を正とし、§5 に明記する。
+本書は要件定義・アーキテクチャ設計・仕様を 1 本にまとめた統合資料である。すべての数値・キー名・関数名はリポジトリの実コード（`hareskip/*.py`, `tests/*`）で確認した値を記載する。計画書と実装が食い違う箇所は実装を正とする。
 
 ---
 
@@ -46,7 +45,7 @@ top-K の deterministic 選択、prompt/seed 過適合、軽量 NN 生成は不�
 | --- | --- |
 | F-1 | HareSkip / TeaCache / Manual Skip の 3 モードを**排他**で提供（Radio 選択）。**デフォルト = HareSkip**。Manual Skip は明示指定したステップのみを飛ばす実験用モード（`docs/ManualSkip-spec.md`）。 |
 | F-2 | 拡張全体の `Enable HareSkip` チェックボックスを温存（全モード共通のゲート）。OFF 時はベースライン挙動。 |
-| F-3 | ResRefine（residual 予測/再利用）は**モード外の共通セクション**。両モードで共有。 |
+| F-3 | ResRefine（residual 予測/再利用）は**モード外の共通セクション**。3 モードで共有。 |
 | F-4 | 確率性は**再現可能**。同一 image seed + 同一 offset は同一 pattern を再生する。 |
 | F-5 | `skip seed offset`（整数 UI）で同一 image seed のまま別 pattern を引き直せる（ガチャ）。 |
 | F-6 | 確率式は**差し替え可能**。`probability_models` レジストリに新モデルを登録するだけで pattern/streak/guard 機構に触れずに交換できる。 |
@@ -85,29 +84,34 @@ top-K の deterministic 選択、prompt/seed 過適合、軽量 NN 生成は不�
 - **押下時解決**: `resrefine_load_recommended.click(fn=_hareskip_apply_recommended_ui, inputs=[CORE_COMPONENTS[...]の該当タブ3キー], outputs=[formula, strength, slope_ema, use_after, apply_from_skip, taylor2_curve_strength(interactiveのみ), curve_ema(interactiveのみ), status])`。値計算は gradio 非依存の `_resolve_recommendation(sampler, scheduler, steps)`（`hareskip/recommended_settings.py` の `lookup_recommendation` を引く）が担い、`_hareskip_apply_recommended_ui` がそれを gradio の `gr.update` に変換するだけの薄い皮。interactivity の判定は既存の `_hareskip_prediction_control_updates` を実際に呼び出して合成する（ロジックの重複コピーを避けるため）。
 - **生成時の隠れた解決は無い**: ボタンは `script_args` に入らず（UI 引数数は 39 のまま不変）、`STATE` も変えない。書き込むのは formula ドロップダウンとスライダーの**表示値そのもの**であり、生成パスはそれらの表示値を通常どおり読むだけ。ボタンに一度も触れなければ挙動は完全に不変。
 - **該当なし → Reuse。他の値は不変**: `lookup_recommendation` が `None` を返した場合（サンプラー・スケジューラの完全一致なし。例: `Euler a` は `Euler` 行にマッチしない）、formula は `Reuse (residual only)` に切り替わるが、`prediction_strength` / `slope_ema_smoothing` / `use_prediction_after_progress` / `apply_prediction_from_skip` の値は**変更しない**（Reuse では使われない値であり、ユーザーが実験中の値を破壊しないため）。status Markdown に「No calibrated entry for **<sampler> + <scheduler>** — applied Reuse (residual only), the safe default.」を表示する。
-- **フォールバック無効化の挙動**: 拡張の `ui()` 構築時点で、当該タブの `{tabname}_sampling`/`_scheduler`/`_steps` の3キーが `CORE_COMPONENTS` に揃っていない場合（Settings → User interface → Parameter order で `scripts` が `sampler` より前に並べ替えられている等）、ボタンは `interactive=False` で無効化され、status に代替の案内文（Parameter order の確認を促す文言）を表示する。txt2img/img2img は別タブとして個別に判定し、片方のタブ構築時点でもう片方の3キーが未捕獲であることは正常であり待たない。捕獲レジストリは Reload UI 時に `on_before_reload` フックでリセットされ、再構築後も正しく動作する。
+- **フォールバック無効化の挙動**: 拡張の `ui()` 構築時点で、当該タブの `{tabname}_sampling`/`_scheduler`/`_steps` の3キーが `CORE_COMPONENTS` に揃っていない場合（Settings → User interface → Parameter order で `scripts` が `sampler` より前に並べ替えられている等）、ボタンは `interactive=False` で無効化され、status に代替の案内文（Parameter order の確認を促す文言）を表示する。txt2img/img2img は別タブとして個別に判定し、片方のタブ構築時点でもう片方の3キーが未捕獲であることは正常であり待たない。Reload UI の後は捕獲が行われないため、Forge を再起動するまでボタンは無効になる（§5-1）。
 - テーブル本体（サンプラー×スケジューラごとの推奨値、較正出所、行の追加方法、既知の限界）は `docs/RECOMMENDED-SETTINGS.md` / `docs/RECOMMENDED-SETTINGS.json` を正本ドキュメントとする（数値の正本は `hareskip/recommended_settings.py`）。
 
 ### 3.2 forward パッチとモードディスパッチ
 
-- `hareskip/patcher.py` が `backend.nn.anima.Anima._forward` / `.forward` を monkey patch。DiT forward 全体（embed → t_embedder → blocks ループ → final_layer → unpatchify）を再実装し、blocks ループをスキップ可能化する。
+- `hareskip/patcher.py` が `backend.nn.anima.Anima.forward` を monkey patch（`_forward` を先に探すが、`b6164214` にも `8b582a82` にも存在しない）。DiT forward 全体（embed → t_embedder → blocks ループ → final_layer → unpatchify）を再実装し、blocks ループをスキップ可能化する。
 - 唯一の分岐点は `_hareskip_forward_body` のステップ毎判定ブロック。それ以外（embed, ResRefine residual 適用など）は共通。
 
 ```python
 # patcher.py（要旨）
 hareskip_mode = STATE.hareskip_mode == MODE_HARESKIP
-compute_rel_l1 = (not hareskip_mode) or STATE.calibration_capture_active()
+manual_mode = STATE.hareskip_mode == MODE_MANUAL
+tea_mode = not (hareskip_mode or manual_mode)
+compute_rel_l1 = tea_mode or STATE.calibration_capture_active()
 ...
 if hareskip_mode:
     shared_force = _shared_force_full_reason(cache, cond_or_uncond)  # first_call / missing_residual
     should_calc = (shared_force is not None) or _hareskip_should_calc(step_index)
+elif manual_mode:
+    shared_force = _shared_force_full_reason(cache, cond_or_uncond)
+    should_calc = (shared_force is not None) or _manual_should_calc(step_index)
 else:  # MODE_TEACACHE
     # 旧 accumulator → threshold → _tea_force_full_reason 経路をビット同一で維持
 ```
 
-- `_shared_force_full_reason`（両モード共通、パターン参照より**先に**評価）: `hareskip_model_calls == 1` → `first_call`、いずれかの slot に `previous_residual` が無ければ → `missing_residual`。これで「residual が存在する前にスキップしない」保証を両モードが継承する。
+- `_shared_force_full_reason`（HareSkip と Manual Skip が呼ぶ。スキップ判定より**先に**評価）: `hareskip_model_calls == 1` → `first_call`、いずれかの slot に `previous_residual` が無ければ → `missing_residual`。TeaCache は同じ検査を `_tea_force_full_reason` の中で行う。これで「residual が存在する前にスキップしない」ことを全モードで保証する。
 - HareSkip モードでは Tea 専用の force-full 理由（`outside_progress` / `force_full_interval` / `max_skip_streak`）は**参照しない**。streak とガードは pattern 側が所有する。
-- HareSkip モードでは modulated input + rel_l1 計算をスキップして計算コストを節約（calibration capture 有効時を除く。`compute_rel_l1` で制御）。
+- HareSkip と Manual Skip では modulated input + rel_l1 計算をスキップして計算コストを節約（calibration capture 有効時を除く。`compute_rel_l1` で制御）。
 - **例外封じ込め**: `_hareskip_should_calc` は全体を try/except で包み、いかなる例外でも `True`（フル演算）を返す。外側の patched forward は例外時に元の未パッチ forward へフォールバックするため、判定ロジックから例外を漏らしてはならない（NF-2）。
 
 ### 3.3 スケジュール捕捉とパターン保持
@@ -131,9 +135,9 @@ UI 引数は 3 箇所で 1:1 に一致させる（AGENTS.md「3-Point UI Argumen
 
 現在**39 引数**。元 26 引数の位置は不変で、末尾に `hareskip_mode` / `hareskip_aggressiveness` / `hareskip_skip_seed_offset`（α版）＋ `hareskip_window_start` / `hareskip_window_end` / `hareskip_zone_low` / `hareskip_zone_high`（α+1、skip window / zone boundaries のスカラーミラー）＋ `manual_skip_steps`（Manual Skip mode の生テキスト、34 番目）を追加した上で、2026-09-01 に HareSkip v0.2 の 5 引数 `hareskip_streak_danger` / `hareskip_streak_middle` / `hareskip_streak_safe`（ゾーン別 streak 上限）・`hareskip_exact_target`（exact-target 数値欄）・`hareskip_probability_model`（確率モデル選択）を末尾へ追加した（既存 34 位置は不変）。`tests/test_arg_sync.py` が gradio/Forge を import せず静的に検証する。
 
-**旧 34 引数 payload の後方互換（2026-09-01〜）**: `script._apply_ui_args`（`constants.LEGACY_MIN_UI_ARG_COUNT = 34`）は、受け取った引数列の長さが `[LEGACY_MIN_UI_ARG_COUNT, EXPECTED_UI_ARG_COUNT)`（= 34〜38）のとき、末尾の不足引数を `apply_options` の既定値（streak 1/2/3・exact_target 無効・既定確率モデル。すなわち旧挙動と一致）で埋めて受理し、警告を 1 回だけ出す。34 未満は従来どおり `refresh_settings()` へフォールバックする。これにより、完了済みキャンペーンの実験ツール（34 要素固定 payload）を無改変のまま再実行できる。
+**旧 34 引数 payload の後方互換（2026-09-01〜）**: `script._apply_ui_args`（`constants.LEGACY_MIN_UI_ARG_COUNT = 34`）は、受け取った引数列の長さが `[LEGACY_MIN_UI_ARG_COUNT, EXPECTED_UI_ARG_COUNT)`（= 34〜38）のとき、末尾の不足引数を `apply_options` の既定値（streak 1/2/3・exact_target 無効・現在の既定確率モデル）で埋めて受理し、警告を 1 回だけ出す。34 未満は従来どおり `refresh_settings()` へフォールバックする。これにより、完了済みキャンペーンの実験ツール（34 要素固定 payload）を無改変のまま再実行できる。
 
-**Skip window / Zone boundaries の UI 配線（α+1）**: `gradio_rangeslider.RangeSlider`（Forge neo core が `==0.0.8` を同梱）が import 可能なら 2 本の dual-thumb RangeSlider（`hare-skip-window`, `hare-zone-boundaries`）を可視入力ウィジェットとして置き（**return list には入れない**）、その `.change`（`lambda t: (t[0], t[1])`）で `visible=False` の 4 スカラー `gr.Number` ミラーを更新する。RangeSlider が無い環境では、この 4 コンポーネント**自体**を可視の `gr.Slider`（start/end/low/high）フォールバックとして生成する（同一変数名・同一位置）。どちらの経路でも return list に入るのは 4 スカラーのみで、これらの位置は不変（末尾の `manual_skip_steps` は 34 番目として更に後ろに追加）。
+**Skip window / Zone boundaries の UI 配線（α+1）**: `gradio_rangeslider.RangeSlider`（Forge neo core が `==0.0.8` を同梱）が import 可能なら 2 本の dual-thumb RangeSlider（`hare-skip-window`, `hare-zone-boundaries`）を可視入力ウィジェットとして置き（**return list には入れない**）、その `.change` で `visible=False` の 4 スカラー `gr.Number` ミラーを更新する。RangeSlider が無い環境では、この 4 コンポーネント**自体**を可視の `gr.Slider`（start/end/low/high）フォールバックとして生成する（同一変数名・同一位置）。どちらの経路でも return list に入るのは 4 スカラーのみで、これらの位置は不変（末尾の `manual_skip_steps` は 34 番目として更に後ろに追加）。
 
 ---
 
@@ -185,12 +189,12 @@ p_skip(z; a) = p_cap
 | パラメータ | 式 | a=0.0 | a=0.5 | a=1.0 |
 | --- | --- | --- | --- | --- |
 | `p_cap` | `0.40 + 0.40·a` | 0.40 | 0.60 | 0.80 |
-| `z_enter` | `−1.8 − 5.0·a^1.35` | −1.80 | −3.75 | −6.80 |
+| `z_enter` | `−1.8 − 5.0·a^1.35` | −1.80 | −3.76 | −6.80 |
 | `tau_enter` | `0.55 + 0.35·a` | 0.55 | 0.725 | 0.90 |
 | `z_exit` | `4.2 + 1.0·a` | 4.20 | 4.70 | 5.20 |
 | `tau_exit` | `0.45`（定数） | 0.45 | 0.45 | 0.45 |
 
-実装は `probability_models.SigmoidBandV0_1`。返り値は `[0, 1]` にクランプ。α版の設計仕様初期値そのままで**書き換えない**（Debug アコーディオンでこのモデルを選び、streak 既定・exact_target=0 にすると旧画像を再現できる）。
+実装は `probability_models.SigmoidBandV0_1`。返り値は `[0, 1]` にクランプ。α版の設計仕様初期値そのままで**書き換えない**。Debug アコーディオンから選択できる。
 
 #### `sigmoid_band_v0.2`（r2 較正、A/B・巻き戻し用）
 
@@ -220,9 +224,9 @@ p_skip(z; a) = p_cap
 
 **streak 上限は UI から変更可能（2026-09-01〜）**: `ZONE_MAX_STREAK` は各ゾーン用の HareSkip モード内スライダー（`hareskip_streak_danger` / `middle` / `safe`、UI レンジ 0〜10、既定 1/2/3）で上書きでき、`0` を指定するとそのゾーンは**常にフル計算**になる（刈り込みの `counter >= allowed` が `allowed = 0` で即時成立するため、追加ロジック不要）。「フールプルーフ不要・ユーザーが破壊的領域を試せる」方針の裁定により、上限超えの入力（例えば N=20 狙いでの緩和）も許容される。定数 `ZONE_MAX_STREAK` はモジュールの既定値・テスト参照用に存置される。関数シグネチャは `apply_max_streak_constraint(skip, z_by_step, p_by_step, zone_boundaries, zone_max_streak=None)`（`None` の場合に定数を使う）と `generate_skip_pattern(..., zone_max_streak=None)`。STATE 側は `RuntimeState.hareskip_zone_max_streak()`（辞書化）と `hareskip_pattern_kwargs()`（生成呼び出し向けにまとめたキーワード引数一式）で集約される。
 
-> **2026-07-10 更新 — final ゾーン廃止**: α版実装は当初 `docs/HareSkip-design.md` §rough zone と max skip streak に従い danger/middle/safe/final の 4 ゾーン（`final: z ≥ 4`, max streak 1、「最終仕上げ保護」）を実装していた。ユーザーの本来の意図は序盤・中盤・終盤の **3 phase** streak モデルであり、生成終盤の減速は `probability_models.py` の skip-probability taper（`z_exit` / `tau_exit` による確率の絞り込み）**のみ**で担う設計だった。2026-07-10 の層別再分析で、アーカイブデータに見えた「final 帯域での密度低下」が選択バイアスであったと判明した: 較正プール（`ER SDE-Beta 30steps Shift3`）は daraskme 74% / Uji 26% の構成で、z ≥ 4 に到達する係数は daraskme 側にしか出現しない。daraskme に層別した上で密度を見ると final 帯域での低下は消える。また、条件を揃えた step-effect 比較では、step25 の skip はどの条件でも LPIPS を改善しており、「終盤は危険」という根拠にならない。したがって final ゾーン（と streak=1 の追加制約）には定量的な裏付けが無いと判断し、danger/middle/safe の 3 ゾーンに統合した（`safe` は `z ≥ 0` に拡張、旧 `z ≥ 4` の境界は消滅）。skip-probability taper は温存するが、**その較正方法自体は現行データでは正当化できず、再較正が必要**（`docs/archive/HANDOFF-next-session.md` §4 参照）。これは `docs/HareSkip-design.md` §rough zone と max skip streak からの**意図的な逸脱**であり、設計正典は書き換えず本書に差異として記録する。
+> **2026-07-10 更新 — final ゾーン廃止**: α版実装は当初 `docs/HareSkip-design.md` §rough zone と max skip streak に従い danger/middle/safe/final の 4 ゾーン（`final: z ≥ 4`, max streak 1、「最終仕上げ保護」）を実装していた。ユーザーの本来の意図は序盤・中盤・終盤の **3 phase** streak モデルであり、生成終盤の減速は `probability_models.py` の skip-probability taper（`z_exit` / `tau_exit` による確率の絞り込み）**のみ**で担う設計だった。2026-07-10 の層別再分析で、アーカイブデータに見えた「final 帯域での密度低下」が選択バイアスであったと判明した: 較正プール（`ER SDE-Beta 30steps Shift3`）は daraskme 74% / Uji 26% の構成で、z ≥ 4 に到達する係数は daraskme 側にしか出現しない。daraskme に層別した上で密度を見ると final 帯域での低下は消える。また、条件を揃えた step-effect 比較では、step25 の skip はどの条件でも LPIPS を改善しており、「終盤は危険」という根拠にならない。したがって final ゾーン（と streak=1 の追加制約）には定量的な裏付けが無いと判断し、danger/middle/safe の 3 ゾーンに統合した（`safe` は `z ≥ 0` に拡張、旧 `z ≥ 4` の境界は消滅）。skip-probability taper は温存するが、**その較正方法自体は現行データでは正当化できず、再較正が必要**（`docs/archive/HANDOFF-next-session.md` §4 参照）。これは `docs/HareSkip-design.md` §rough zone と max skip streak からの**意図的な逸脱**であり、原設計書は書き換えず本書に差異として記録する。
 >
-> **2026-09-01 更新 — 終盤減速の責務は skip window へ**: 上記時点では終盤減速を確率式の taper（`z_exit`/`tau_exit`）が担う設計だったが、第4段階の再較正で band 型（taper あり）と monotone 型（taper なし）が実測差なしと判明したため、責務は §4.4 の skip window に一本化された。既定モデル `monotone_saturate_v0.1` は立ち下がり項を持たない（§4.2 参照）。`sigmoid_band_v0.1` は taper 込みのまま不変で残り、旧画像再現に使う。
+> **2026-09-01 更新 — 終盤減速の責務は skip window へ**: 上記時点では終盤減速を確率式の taper（`z_exit`/`tau_exit`）が担う設計だったが、第4段階の再較正で band 型（taper あり）と monotone 型（taper なし）が実測差なしと判明したため、責務は §4.4 の skip window に一本化された。既定モデル `monotone_saturate_v0.1` は立ち下がり項を持たない（§4.2 参照）。`sigmoid_band_v0.1` は taper 込みのまま不変で残り、Debug アコーディオンから選択できる。
 
 ### 4.4 Skip window（旧ガード式を置換、α+1）
 
@@ -246,7 +250,7 @@ window 外のステップは強制フル（`p = 0.0`, `skip = False`）。既定
 3. `skip[k]` が True なら、**そのステップ自身のゾーン**の上限 `allowed = zone_max_streak[zone_from_z(z[k], boundaries)]`（`zone_max_streak` 省略時は定数 `ZONE_MAX_STREAK`）を取る。`counter >= allowed` ならそのステップをフル化（`skip[k] = False`）してカウンタを 0 に戻す。そうでなければスキップを維持してカウンタ +1。`allowed = 0` の場合、カウンタは 0 開始で `0 >= 0` が直ちに成り立つため、そのゾーンのステップは常にフル化される（該当ゾーンでは一切スキップしない）。
 4. `p_by_step` はシグネチャ互換のため受け取るが、ステップ単位の規則にはタイブレークが不要なので未使用。
 
-> **2026-08-03 更新 — 塊単位 min 適用からステップ単位適用へ（ユーザー承認済み）**: 旧実装は「連続スキップの塊（run）ごとに、塊内ゾーンの `min` を許容 streak とし、`(p, z, index)` 最小のステップを 1 つずつフル化して再走査する」貪欲法だった。この規則は高確率域で破綻する: p が高いと全ステップが 1 つの run に融合し、その run が danger ステップを 1 つでも含むと許容が 1 に落ちて**スケジュール全域に danger 上限が適用される**。合成 30-step 降順スケジュールで全ステップ提案（p = 1.0 相当）した場合、刈り込み後のスキップ数は **3 本**まで崩壊した（ステップ単位で最適に刈れば 21 本）。aggressiveness を上げるほどスキップ数がむしろ減る非単調性を生み、v0.1 時代からの「a = 1.0 で目標 15 に届かない」問題の真因だった。新規則では各ステップが自分のゾーンの上限だけを見るため、danger ステップは自分の前後を短く切るだけで済み、崩壊が消える（同条件で 3 → 21 本、平坦 p 0.1〜1.0 の掃引で平均スキップ数が単調非減少になることを回帰テストで固定）。決定論・RNG 不使用・in place・関数シグネチャは従来どおり。影響範囲は HareSkip モードと exact-target の実現パターン（Manual Skip 経路は刈り込みを通らないため既存実験データの妥当性に影響なし）。`p_cap(a)` の再較正が必要。
+> **2026-08-03 更新 — 塊単位 min 適用からステップ単位適用へ（ユーザー承認済み）**: 旧実装は「連続スキップの塊（run）ごとに、塊内ゾーンの `min` を許容 streak とし、`(p, z, index)` 最小のステップを 1 つずつフル化して再走査する」貪欲法だった。この規則は高確率域で破綻する: p が高いと全ステップが 1 つの run に融合し、その run が danger ステップを 1 つでも含むと許容が 1 に落ちて**スケジュール全域に danger 上限が適用される**。合成 30-step 降順スケジュールで全ステップ提案（p = 1.0 相当）した場合、刈り込み後のスキップ数は **3 本**まで崩壊した（ステップ単位で最適に刈れば 21 本）。aggressiveness を上げるほどスキップ数がむしろ減る非単調性を生み、v0.1 時代からの「a = 1.0 で目標 15 に届かない」問題の真因だった。新規則では各ステップが自分のゾーンの上限だけを見るため、danger ステップは自分の前後を短く切るだけで済み、崩壊が消える（同条件で 3 → 21 本、平坦 p 0.1〜1.0 の掃引で平均スキップ数が単調非減少になることを回帰テストで固定）。決定論・RNG 不使用・in place・関数シグネチャは従来どおり。影響範囲は HareSkip モードと exact-target の実現パターン（Manual Skip 経路は刈り込みを通らないため既存実験データの妥当性に影響なし）。
 
 ### 4.6 skip_seed 導出
 
@@ -268,7 +272,7 @@ skip_seed = int(sha256(f"{image_seed}|hareskip|{offset}").hexdigest(), 16) mod 2
 | Manual Skip モードのみ | `Manual skipped_steps`（実現値。1始まりステップ番号をスペース区切り、`postprocess_image`） |
 | 共通（両モード） | `ResRefine formula`（＋非 Reuse 時 `ResRefine use_prediction_after_progress`, `ResRefine apply_prediction_from_skip`, `ResRefine prediction_strength`, `ResRefine slope_ema_smoothing`, `ResRefine curve_ema_smoothing`／Taylor2 時 `ResRefine taylor2_curve_strength`） |
 
-`Hare probability_model` の既定値は 2026-09-01 以降 `monotone_saturate_v0.1`（旧既定 `sigmoid_band_v0.1`）。旧 infotext の `sigmoid_band_v0.1` を PNG Info → Send to txt2img で読み込んだ場合はそのまま `sigmoid_band_v0.1` が復元され、未知のモデル名（将来の破棄・改名など）が来た場合は既定モデルへ例外なくフォールバックする。
+`Hare probability_model` の既定値は 2026-09-01 以降 `monotone_saturate_v0.1`（旧既定 `sigmoid_band_v0.1`）。未知のモデル名（将来の破棄・改名など）が来た場合は既定モデルへ例外なくフォールバックする。
 
 **ステップ番号は 1 始まりで統一**: ログ・infotext のユーザー可視ステップ表記はすべて 1 始まりで Forge の `Sampling steps` 数と一致する（例 `step=10/30`、`Manual skipped_steps = 10 12`）。内部インデックスは 0 始まりで格納し、出力時にのみ `+1` 変換する（表示を直すために格納表現を変えない）。2026-07-13（`5c20835`）に `hareskip_call=` / `hareskip_step=` / `hareskip_summary=` の残る0始まり表記箇所を共通ヘルパ `_fmt_step_display`（`STATE.generation_steps` 既知なら `{n+1}/{total}`、未知なら `{n+1}`）で統一。同コミットで decision reason も整理: Manual Skip の通常フル演算は `reason=manual_full`（従来 Tea 専用語彙の `threshold` に誤フォールバックしていた）、`_hareskip_log_call` は明示 reason 引数を先頭に置き ResRefine スロット理由をその後に付す（例 `reason=manual,0:formula,1:formula`）。
 
@@ -284,7 +288,7 @@ HareSkip モードの Markdown 表示（`hareskip_estimate_md`）は、a・skip 
 - **決定論 32 シード Monte Carlo**: `_estimate_skip_count` が `_HARE_ESTIMATE_SEEDS = 32` 本の固定シード列（`seed = 1 + i·7919`）で `REFERENCE_T_NOW` に対し `generate_skip_pattern` を回し、`skip_count` の平均を取る。同じ設定値なら常に同じ数字になる（実測 32 draws ≈ 1.7ms）。
 - **整数丸め**: 平均は `int(round(mean))` で本数へ、`round(100 * count / REFERENCE_NUM_STEPS)` で概算時短％へ丸める。
 - **exact_target 有効時は MC を回さず短絡**: `hareskip_exact_target > 0` のとき `_estimate_skip_count` は即座に `float(exact_target)` を返す（`generate_skip_pattern` を呼ばない）。`generate_skip_pattern(exact_target=...)` 自体が再抽選で目標値に一致させるため、表示側で再現する必要がない。
-- **表示専用・生成経路に影響しない**: この参照スケジュールとその上の Monte Carlo 平均は UI プレビューのみに使われ、実際の生成（`patcher.py` が捕捉する実スケジュールの `t_now`）には一切フィードバックされない。
+- **表示専用・生成経路に影響しない**: この参照スケジュールとその上の Monte Carlo 平均は UI プレビューのみに使われ、実際の生成（`callbacks.py` が捕捉する実スケジュールの `t_now`）には一切フィードバックされない。
 - **実運用スケジュールとの差に注意**: 実際のサンプラー／スケジューラ／shift／step 数が参照（Beta 30-step, Shift 3）と異なる場合、表示される本数は目安に過ぎない。表示文言には常に `REFERENCE_SCHEDULE_LABEL` を含め、参照との相違を示す。TODO: 実運用スケジュールが既知の場面（生成直前など）向けに、実スケジュールでの再推定を検討する。
 
 出力は2行の Markdown（`_format_hareskip_estimate`）: 1行目が `**≈N skips / 30 steps**（約M%時短、Beta 30-step (Shift 3) 基準・32シード平均）`（exact_target 有効時は「exact target」表記）、2行目が `` `model=... p_cap=... z_enter=... tau_enter=...`` （立ち下がりを持つモデルのみ `z_exit=...` を追加）。不正入力（未知モデル名、逆転した window/ゾーン、範囲外の streak・exact_target）は既存の正規化ヘルパ（`_clamp_float` / `_normalize_range` / `_clamp_int_default`）で丸め込んだ上で計算するため例外を出さず、万一の失敗時は broad `try/except` で `` `skip estimate unavailable` `` にフォールバックする。
@@ -293,14 +297,13 @@ HareSkip モードの Markdown 表示（`hareskip_estimate_md`）は、a・skip 
 
 ## 5. 既知の制約・α版の限界
 
-1. **aggressiveness → 実スキップ数の較正未実施（要注意・計画との差異あり）**: 純粋モジュールを合成 30-step 降順スケジュール（`t_now` 0.999→0.003 線形、`tests/test_skip_pattern.py` の `_t_now_schedule`）で実測すると、streak 刈り込み後のスキップ数は **seed 依存**で以下（`derive_skip_seed(0,0)` 使用時）:
-   - a=0.0 → 4 skips（`expected_skips_before_streak ≈ 6.8`）
-   - a=0.5 → 10 skips（`expected ≈ 13.2`）
-   - a=1.0 → 13 skips（`expected ≈ 20.1`）
+1. **未修正の不具合**: 2026-12-24 にコードの読解とシミュレーションで見つけたもの。実際に動かした Forge での再現は確認していない。
+   - **Reload UI の後**: `register_callbacks()` は `hareskip/script.py` の import 時にしか呼ばれず、Reload UI では再 import されない。Forge を再起動するまでステップ計数とスケジュール捕捉が止まり、HareSkip と Manual Skip は全ステップをフル演算し（Manual Skip は警告なし）、TeaCache は進行度を誤る。
+   - **参照画像**: 差し替えた forward が `ref_latents` を読まないため、拡張が有効な間は全モードで警告なく無視される。
+   - **`AND` プロンプトと MultiDiffusion（img2img）**: residual を cond / uncond の別でしか保存しないため、複数のプロンプトやタイルが互いに上書きし、スキップしたステップが誤った値を使う。通常は警告も出ない。
 
-   （2026-08-03 §4.5 の刈り込み修正後の実測値。修正前は同 seed で 3 / 8 / 10 skips だった。50 seed 平均では a=0.0 → 6.7、a=0.5 前後 → 11〜13、a=1.0 → 15.8 で、a に対して単調増加する。修正前は a=0.8 の 10.6 をピークに a=1.0 で 9.5 へ**下降**していた。）**計画書（`ok-cuddly-hamster.md`）の「合成 30step・a=0.5 で streak 刈り込み後 5skip」という記述は現行実装と一致しない**（§ 末尾の差異報告を参照）。設計目標（a=0.5 で約 10 skips、a=1.0 で約 15 skips）に対し、a=1.0 が目標を下回る傾向があり、`p_cap(a)` / `z_enter(a)` の実機較正が必要。
-
-2. **z 符号・スケジュール捕捉の実機未検証**: sigma→t 写像と z の増減方向は検証マシンで未確認。スケジュール捕捉には不具合があり、HareSkip モードは全ステップをフル演算していた（`8b582a82` の実機で観測）。原因は、Forge neo に存在しない属性を探していたことと、1.0 ちょうどで始まるスケジュールを拒否していたこと。`b6164214` と `8b582a82` のコードを読んで特定したもので、どちらの版にも当てはまる。§3.3 のとおり修正したが、修正後の実機確認はまだ行っていない。失敗時はフル演算に劣化する設計なので安全側。
+2. **修正後の HareSkip モードは `b6164214` で未確認**: スケジュール捕捉の修正（`eed39b6`、経緯は CHANGELOG）の後、`b6164214` ではまだ動かしていない。スケジュールを読む場所は `8b582a82` と同じなので、動作する見込み。
+   `8b582a82` の実機では、実際のスケジュールから事前に計算したとおりのステップがスキップされ、z の増減方向（t が下がるほど z が上がる）も正しいと確認した（2026-12-24）。
 
 3. **prompt 依存の致命ステップは検出不能**: 本手法は軌道座標のみに依存し、prompt に依存する致命ステップは検出できない。streak 制約とガードで緩和するのみ。
 
@@ -316,12 +319,8 @@ HareSkip モードの Markdown 表示（`hareskip_estimate_md`）は、a・skip 
 
 - step 間隔補正 `Δz`（不均一なステップ間隔への補正）。
 - ゾーン境界 / streak の条件依存化（sampler / scheduler / shift ごとの調整）。**2026-07-29 更新 — Shift依存化が必要と実証された**: Shift転移スポットチェック（ER SDE-Beta、z軸オーバーレイ分析、出典 `docs/recalibration-2026-07/REPORT.md` および `experiment-HareSkip/EXPERIMENT-LOG.md` 2026-07-29エントリ）により、中心仮説「損傷は z（logSNR）だけの関数」は素直には成立しないと判明した。Shift変換によるΔz（=2·ln(shift比)、Shift 3→1 で +2.1972）は全ステップ一様なオフセットとして解析的に説明できるが、それを補正してもなお**損傷カーブの急峻さ自体がShiftで変化する**: z<0（danger側）ではShift=1の損傷がShift=3カーブの中央値の1.3〜1.7倍、z>0（safe側）では0.3〜0.6倍にとどまる。skip軸（ステップ位置そのもの）で比較しても重ならないため、「z整列＋横ずらし」では吸収できない。実用方向の含意: **低Shiftで運用するほど序盤（danger側）の保護を強める方向の較正が安全**。ゾーン境界の単純な平行移動では不十分な可能性があり、Shift別のゾーン境界較正が今後の課題として残る。
-- `p_cap` / `z_enter` の較正手順の確立（実機での a → skip 数較正）。
 - ~~確率モデルの対抗仮説 `monotone_saturate`（単調飽和型）の A/B 比較（レジストリ登録で機構変更不要）。~~ **2026-09-01 完了**: 第4段階の実測（135ペア中110ペアが同一パターン、差分25ペアの差中央値+0.004）で band 型と実測差なしと確認され、`monotone_saturate_v0.1` が新既定になった（§4.2）。`sigmoid_band_v0.1`／`sigmoid_band_v0.2` はレジストリに残り A/B・巻き戻しに使える。
 - **streak項について（2026-07-29 更新 — 予測式には不要と確定）**: 第3段階 out-of-sample 検証（凍結事前予測表と実測の照合、出典 `docs/recalibration-2026-07/REPORT.md` および `experiment-HareSkip/EXPERIMENT-LOG.md` 2026-07-29エントリ）で、streak項を加えた対照式はプールでΔρ=−0.049（事前登録基準の+0.02未満を満たさず）となり、**streak項は品質順位の予測式には不要と結論**した。第2段階 in-sample でEuler-Betaにのみ見えていた+0.046の改善は、out-of-sampleでは再現せず符号反転しており過学習と判明。ただし、ゾーン別 max skip streak 制約（§4.3・§4.5 の実装済みガード機構）は予測式とは別の役割（実行時の連続スキップ長そのものの制約）を持ち、第2段階の実測（アンカー幅の5〜15%の微小だが実在するペナルティ）に基づき維持する。
-- **probability_models 再較正について（2026-07-29 更新 — 較正に必要な実測データが揃った）**: 単発29位置×45条件（第1段階）、相互作用28パターン×45条件（第2段階）、out-of-sample 450点（第3段階）、±1ステップアンカー90点、いずれも固定コミット`b6164214`製の実測データが揃った（出典 `docs/recalibration-2026-07/REPORT.md` および `experiment-HareSkip/EXPERIMENT-LOG.md` 2026-07-27〜29の各エントリ）。予測式（単発損傷の和＋飽和リンク、調整項2個）は事前登録基準（プールSpearman ρ≥0.8）に対しρ=0.930で合格した。実装規律は従来どおり: `sigmoid_band_v0.1` は書き換えず、較正結果を反映する場合は新バージョン（例 `sigmoid_band_v0.2`）を `probability_models.py` レジストリに登録して切り替える（下記末尾の記述を参照）。
+- **probability_models 再較正について（2026-07-29 更新 — 較正に必要な実測データが揃った）**: 単発29位置×45条件（第1段階）、相互作用28パターン×45条件（第2段階）、out-of-sample 450点（第3段階）、±1ステップアンカー90点、いずれも固定コミット`b6164214`製の実測データが揃った（出典 `docs/recalibration-2026-07/REPORT.md` および `experiment-HareSkip/EXPERIMENT-LOG.md` 2026-07-27〜29の各エントリ）。予測式（単発損傷の和＋飽和リンク、調整項2個）は事前登録基準（プールSpearman ρ≥0.8）に対しρ=0.930で合格した。
 - 再キャリブレーション実験計画は `docs/archive/HANDOFF-next-session.md` §4.5 参照（実験計画の正典は移管済み。§4.5 冒頭の移管注記のとおり `experiment-HareSkip/EXPERIMENT-PLAN.md` を参照。実験の総括は `docs/recalibration-2026-07/REPORT.md`）。
 - **Skip seed offset の Forge 準拠化**（2026-07-12 決定、未実装）: `offset=-1` をランダム扱いにする、サイコロ／リユースボタンの追加、`infotext_fields` 登録による PNG Info タブからの HareSkip 設定一式復元。詳細は `docs/skip-seed-offset-plan.md` 参照。
-- **Manual Skip 複数行化**（2026-07-13 設計確定、未実装、次セッション最優先）: Manual skip steps テキストボックスを multiline 化し、空でない各行を1ジョブとして Auto Tea mode の展開機構で順次生成する。詳細は `docs/ManualSkip-spec.md` §10、`docs/archive/HANDOFF-next-session.md` §1.5 参照。
-
-較正の実運用は §5-1 と `docs/archive/HANDOFF-next-session.md` の「予想される修正ポイント」に従い、`probability_models.py` に新バージョン（例 `sigmoid_band_v0.2`）を登録して切り替える方針（v0.1 は書き換えない）。
