@@ -336,7 +336,7 @@ def fig3():
             transform=ax.transAxes, fontsize=8.4, va="top", ha="left",
             bbox=dict(boxstyle="round,pad=0.4", facecolor="white",
                       edgecolor="0.6", linewidth=0.8))
-    ax.set_xlabel("predicted damage (additive single-step model)")
+    ax.set_xlabel("predicted damage (sum of single-step damages + saturation)")
     ax.set_ylabel("measured damage (LPIPS-VGG)")
     ax.set_title("Stage 3: out-of-sample ranking holds, absolute level over-predicts")
     ax.set_xlim(*lim)
@@ -500,7 +500,7 @@ def fig5():
                              gridspec_kw=dict(width_ratios=[1.18, 1.0], wspace=0.34))
 
     ax = axes[0]
-    names = ["TeaCache\n(deterministic)", "HareSkip\n(single draw)",
+    names = ["TeaCache\n(deterministic)", "HareSkip\n(median of\n3 draws)",
              "HareSkip\nbest of 3 draws"]
     vals = [tea_over, sig_over, sig_best3]
     cols = [CYC[3], CYC[0], CYC[2]]

@@ -58,7 +58,7 @@
 ## 5. 動作仕様
 
 - 指定されたステップをそのままスキップする（WYSIWYG）。HareSkip モードの skip window・ゾーン境界・streak 上限・確率抽選・ガード機構は Manual Skip には一切適用しない。
-- 唯一の例外は既存の**共有強制フル**（`patcher._shared_force_full_reason` が返す `first_call` / `missing_residual`）である。これは HareSkip モード・TeaCache モードと同じく技術的必然（residual が存在する前にスキップしない保証）であり、Manual Skip モードでもディスパッチの先頭で評価される。per-step ログの reason 欄（`_hareskip_log_call` の `reason` 引数、`hareskip_call=` ログ行）で可視化される。
+- 例外は、`AND` プロンプトや MultiDiffusion で全ステップを計算する `several_prompts_or_tiles`（`docs/SPEC-alpha.md` §3.2）と、既存の**共有強制フル**（`patcher._shared_force_full_reason` が返す `first_call` / `missing_residual`）である。後者は HareSkip モード・TeaCache モードと同じく技術的必然（residual が存在する前にスキップしない保証）であり、Manual Skip モードでもディスパッチの先頭で評価される。どちらも per-step ログの reason 欄（`_hareskip_log_call` の `reason` 引数、`hareskip_call=` ログ行）で可視化される。
   - 検証仕様 §4-3 で step 1 の指定自体をエラーにしているため、`first_call` による強制フルとユーザー指定のズレは実用上ほぼ発生しない。
 - ResRefine（`docs/SPEC-alpha.md` §3.1 の共通セクション、モード外）は Manual Skip モードでも設定通り適用される。スキップ位置の純粋効果を測る実験では `resrefine_formula = Reuse (residual only)` に固定することを**実験手順側の規律**とする。コード側では ResRefine の formula を Manual Skip モードだからといって縛らない — ResRefine 自体の効果を測定する実験が将来ありうるため、モジュール的な独立性を保つ。
 
@@ -73,7 +73,7 @@ Manual Skip モード専用の infotext キーは最小限の2つのみとする
 | `HareSkip mode` | `"Manual Skip"`（モード共通のアイデンティティキー、既存の `HareSkip mode` を流用） |
 | `Manual skipped_steps` | 実現値。1始まりのステップ番号をスペース区切りで列挙。既存の `Hare skipped_steps`（`hareskip/script.py` `_apply_hare_pattern_infotext`: `" ".join(str(step) for step in pattern.skipped_steps)`）と同じ書き込み方式。 |
 
-実験名・threshold・ユーザー指定値そのものの別記録は付与しない。指定値と実現値のズレは、原理的に step 1 の指定がエラーで排除されている（§4-3）ため、`first_call` 強制フル以外では発生しない。したがって実現値（`Manual skipped_steps`）のみで実験記録として十分と判断する。
+実験名・threshold・ユーザー指定値そのものの別記録は付与しない。指定値と実現値のズレは、原理的に step 1 の指定がエラーで排除されている（§4-3）ため、`first_call` 強制フルと `several_prompts_or_tiles`（§5）以外では発生しない。したがって実現値（`Manual skipped_steps`）のみで実験記録として十分と判断する。
 
 実装上の実現値の出所（realized-vs-specified の裁定）: `Manual skipped_steps` はユーザー指定リストではなく **実現値** を報告する。具体的には patcher のスキップ分岐が per-step に積む実スキップ記録（`STATE.hareskip_skipped_steps`、0始まりで格納）を1始まりへ変換・昇順化して書き込む。これは HareSkip モードで pattern 由来の値を書く箇所と同じ postprocess_image フックだが、Manual Skip には pattern オブジェクトが存在しないため、実スキップ記録を直接参照する方式を採る。共有強制フル（`first_call`/`missing_residual`）が指定スキップを上書きした稀なケースでも、実際に飛ばしたステップのみが記録されるため真正である（§4-3 で step 1 を弾いているため実務上このズレはほぼ発生しない）。
 
