@@ -93,7 +93,7 @@ def save(fig, name):
     print("wrote %s" % path)
 
 
-# --- Stage-5 grid loader (shared by F6, F7, F8) ------------------------------
+# --- Stage-5 grid loader (shared by F6, F7) ------------------------------
 
 def _parse_stage5_filename(fn):
     if fn == "reuse.png":
@@ -160,6 +160,9 @@ def fig1():
 
     ax.axhline(ANCHOR, color="gray", linestyle=":", linewidth=1.0, zorder=1)
     ax.text(0.985, ANCHOR, " anchor = %.3f" % ANCHOR, color="dimgray", fontsize=7.5,
+            va="bottom", ha="right", transform=ax.get_yaxis_transform())
+    ax.axhline(BLOWUP, color="gray", linestyle="-.", linewidth=1.0, zorder=1)
+    ax.text(0.985, BLOWUP, " broken = %.3f" % BLOWUP, color="dimgray", fontsize=7.5,
             va="bottom", ha="right", transform=ax.get_yaxis_transform())
     for zb in (-4.0, 0.0):
         ax.axvline(zb, color="0.6", linestyle="--", linewidth=0.7, zorder=0)
@@ -273,10 +276,10 @@ def fig2():
     bx.annotate("", xy=(0.085, 0.18), xytext=(0.885, 0.18),
                 arrowprops=dict(arrowstyle="<-", linewidth=1.0, color=CYC[3],
                                 linestyle="--", connectionstyle="arc3,rad=0.0"))
-    bx.text(0.485, 0.11, "redraw: $k \\rightarrow k+1$ gives a different pattern at "
-                         "the same skip count (no speed cost)",
+    bx.text(0.485, 0.11, "redraw: $k \\rightarrow k+1$ gives a different pattern "
+                         "(same skip count with an exact target)",
             ha="center", va="top", fontsize=7.8, color=CYC[3])
-    bx.set_title("(b) Escaping fatalism: the pattern is redrawable, the cost is not",
+    bx.set_title("(b) Escaping fatalism: redraw the pattern, keep the image seed",
                  fontsize=10, loc="center")
 
     save(fig, "fig2-method-schematic.png")
@@ -382,14 +385,19 @@ def fig4():
     # N=15: use the true 15-skip comparison (TeaCache forced to 15 steps)
     series[(15, "TeaCache")] = nm.tea_forced15_lpips.values
     series[(15, "HareSkip")] = nm.sigmoid_lpips.values
+    # reference only: TeaCache before the threshold was raised (13-15 skips)
+    ref = nm.tea_planA_lpips.values
+    ref_n = sorted(nm.tea_planA_realized_n.unique())
+    assert set(nm.tea_forced15_realized_n) == {15}
 
-    fig, ax = plt.subplots(figsize=(6.6, 4.1))
+    fig, ax = plt.subplots(figsize=(7.2, 4.1))
     width, gap = 0.34, 0.09
     mcol = {"TeaCache": CYC[7], "HareSkip": CYC[0]}
     positions, labels = [], []
     for i, N in enumerate((5, 10, 15)):
         for j, meth in enumerate(("TeaCache", "HareSkip")):
-            pos = i + (j - 0.5) * (width + gap)
+            # the N=15 group is shifted right to make room for the reference box
+            pos = i + (j - 0.5 + (N == 15)) * (width + gap)
             v = series[(N, meth)]
             bp = ax.boxplot([v], positions=[pos], widths=width, patch_artist=True,
                             showfliers=False, medianprops=dict(color="black",
@@ -405,24 +413,44 @@ def fig4():
                        zorder=3)
             ax.text(pos, np.median(v) + 0.012, "%.3f" % np.median(v), fontsize=7,
                     ha="center", va="bottom")
-        positions.append(i)
+        positions.append(i + (N == 15) * 0.5 * (width + gap))
         labels.append("N = %d" % N)
+
+    pos = 2 - 0.5 * (width + gap)
+    bp = ax.boxplot([ref], positions=[pos], widths=width, patch_artist=True,
+                    showfliers=False, medianprops=dict(color="0.35", linewidth=1.3),
+                    whiskerprops=dict(linewidth=0.9, color="0.5"),
+                    capprops=dict(linewidth=0.9, color="0.5"))
+    bp["boxes"][0].set(facecolor="white", edgecolor="0.72", hatch="///", linewidth=0.8)
+    ax.scatter(np.full(len(ref), pos) + np.random.RandomState(99)
+               .uniform(-0.09, 0.09, len(ref)),
+               ref, s=7, color=mcol["TeaCache"], alpha=0.4, edgecolors="none", zorder=3)
+    ax.text(pos, np.median(ref) + 0.012, "%.3f" % np.median(ref), fontsize=7,
+            ha="center", va="bottom", zorder=4,
+            bbox=dict(boxstyle="round,pad=0.12", facecolor="white", alpha=0.7,
+                      edgecolor="none"))
 
     for y, lab, st in ((ANCHOR, "anchor %.3f" % ANCHOR, ":"),
                        (BLOWUP, "broken %.3f" % BLOWUP, "-."),
                        (CATASTROPHE, "different image %.2f" % CATASTROPHE, "--")):
         ax.axhline(y, color="gray", linestyle=st, linewidth=0.9, zorder=1)
-        ax.text(2.52, y, " " + lab, fontsize=7, color="dimgray", va="center")
+        ax.text(2.97, y, " " + lab, fontsize=7, color="dimgray", va="center")
 
     ax.set_xticks(positions)
     ax.set_xticklabels(labels)
-    ax.set_xlim(-0.55, 2.5)
+    ax.set_xlim(-0.55, 2.95)
     ax.set_ylabel("damage (LPIPS-VGG), 45 conditions")
     ax.set_xlabel("target number of skipped steps")
-    ax.set_title("Stage 4: stochastic skipping vs TeaCache at matched skip counts")
-    ax.legend(handles=[plt.Rectangle((0, 0), 1, 1, facecolor=mcol[m], alpha=0.55,
-                                     edgecolor="0.3", label=m)
-                       for m in ("TeaCache", "HareSkip")],
+    ax.set_title("Stage 4: stochastic skipping vs TeaCache at the same target skip count")
+    ax.legend(handles=[plt.Rectangle((0, 0), 1, 1, facecolor=mcol["TeaCache"], alpha=0.55,
+                                     edgecolor="0.3",
+                                     label="TeaCache (N = 15: exactly 15 skips)"),
+                       plt.Rectangle((0, 0), 1, 1, facecolor="white", hatch="///",
+                                     edgecolor="0.72",
+                                     label="TeaCache, %d-%d skips (reference)"
+                                     % (ref_n[0], ref_n[-1])),
+                       plt.Rectangle((0, 0), 1, 1, facecolor=mcol["HareSkip"], alpha=0.55,
+                                     edgecolor="0.3", label="HareSkip")],
               loc="upper left", framealpha=0.92)
     ax.grid(axis="x", visible=False)
     save(fig, "fig4-teacache-comparison.png")
@@ -433,6 +461,8 @@ def fig4():
          "N=5 and N=10 from %s (condition representative = median over replicates)" % m4,
          "N=15 from %s (true 15-skip comparison: TeaCache forced to 15 via raised "
          "threshold, columns tea_forced15_lpips / sigmoid_lpips)" % n15,
+         "N=15 reference box: column tea_planA_lpips of the same file, realized skips "
+         "%s, median=%.5f" % ("/".join(map(str, ref_n)), np.median(ref)),
          "canonical cross-check table: %s (table='main')" % ct,
          "medians drawn: " + ", ".join(
              "N=%d %s=%.5f" % (N, m, np.median(series[(N, m)]))
@@ -681,103 +711,115 @@ def fig7(fams):
 
 
 # =============================================================================
-# F8 -- efficacy table
+# F8 -- effect sizes by sampler family (stage 4, stochastic vs TeaCache)
 # =============================================================================
 
 def fig8():
-    v1 = os.path.join(EXP, "analysis-stage5-v1", "tables",
-                      "main-table_v1-vs-eulerbeta.csv")
-    es = os.path.join(EXP, "analysis-stage5-eulersimple", "tables",
-                      "best-prediction-vs-reuse_Euler-Simple.csv")
-    d1 = pd.read_csv(v1, encoding="utf-8-sig")
-    de = pd.read_csv(es, encoding="utf-8-sig")
+    es = os.path.join(EXP, "analysis-stage4", "by-sampler", "effect_sizes_holm.csv")
+    m4 = os.path.join(EXP, "analysis-stage4", "master_stage4.csv")
+    n15 = os.path.join(EXP, "analysis-stage4", "n15-reanalysis", "n15_master.csv")
+    d = pd.read_csv(es, encoding="utf-8-sig")
+    d = d[d.sig_mode == "median"].set_index(["target_n", "group"])
+    assert len(d) == 12, len(d)
+    # steps TeaCache really skipped; N=15 uses the forced-15 rerun, so only
+    # N=5 and N=10 can fall short of the target here
+    mt = pd.read_csv(m4, encoding="utf-8-sig")
+    mt = mt[(mt.method == "TeaCache") & (mt.target_n < 15)]
+    short = {k: int(v) for k, v in
+             mt.groupby(["target_n", "sampler"]).realized_n.min().items() if v < k[0]}
 
-    CONTROLS = ["Prompt001-schoolgirl", "Prompt005-inkwash"]
-    SEEDS = [5193, 6111, 9676]
+    vmax = float(d.diff_median.abs().max())
+    norm = Normalize(-vmax, vmax)
 
-    rows = []       # (family, prompt, {seed: (effect, strength)})
+    def tint(c):        # pole colour mixed with white, so black text stays readable
+        return tuple(1 - 0.62 * (1 - v) for v in matplotlib.colors.to_rgb(c))
 
-    def collect(label, frame, prompt_col, effect_col, strength_col, prompts):
-        for p in prompts:
-            sub = frame[frame[prompt_col] == p]
-            if sub.empty:
-                continue
-            cells = {}
-            for sd in SEEDS:
-                r = sub[sub.seed == sd]
-                if len(r):
-                    cells[sd] = (float(r[effect_col].iloc[0]),
-                                 float(r[strength_col].iloc[0]))
-            rows.append(("Euler-Beta" if label == "EB" else "Euler-Simple", p, cells))
+    cmap = LinearSegmentedColormap.from_list(
+        "diff", [tint(CYC[0]), (0.95, 0.95, 0.95), tint(CYC[3])])
 
-    # Euler-Beta: strong_effect = reuse - best LPIPS at the strong-prediction
-    # optimum; strong_best_strength = that strength. Controls only.
-    collect("EB", d1, "prompt", "strong_effect", "strong_best_strength", CONTROLS)
-    # Euler-Simple: delta_vs_reuse / best_pred_strength are the same quantities.
-    collect("ES", de, "prompt", "delta_vs_reuse", "best_pred_strength", CONTROLS)
+    def signed(fmt, v):
+        return (fmt % v).replace("-", "\u2212")
 
-    header = ["Family", "Prompt (control)"]
-    for sd in SEEDS:
-        header += ["%d\n$\\Delta$LPIPS" % sd, "%d\nstr." % sd]
-    header += ["median\n$\\Delta$LPIPS", "% of\nanchor", "helps\n(of 3)"]
-
-    body, colors = [], []
-    for fam, p, cells in rows:
-        eff = [cells[sd][0] for sd in SEEDS if sd in cells]
-        line = [fam, p.replace("Prompt0", "P")]
-        WHITE = (1.0, 1.0, 1.0)
-        cl = [WHITE, WHITE]
-        for sd in SEEDS:
-            if sd in cells:
-                e, s = cells[sd]
-                line += ["%+.3f" % e, "%.1f" % s]
-                cl += [(0.86, 0.95, 0.86) if e > 0 else (0.98, 0.88, 0.88), WHITE]
-            else:
-                line += ["-", "-"]
-                cl += [WHITE, WHITE]
-        med = float(np.median(eff))
-        line += ["%+.3f" % med, "%+.0f%%" % (100 * med / ANCHOR),
-                 "%d / %d" % (sum(1 for e in eff if e > 0), len(eff))]
-        cl += [(0.86, 0.95, 0.86) if med > 0 else (0.98, 0.88, 0.88), WHITE, WHITE]
-        body.append(line)
-        colors.append(cl)
-
-    fig, ax = plt.subplots(figsize=(8.2, 2.35))
+    fig, ax = plt.subplots(figsize=(6.6, 4.5))
     ax.set_axis_off()
-    tb = ax.table(cellText=body, colLabels=header, cellColours=colors,
-                  loc="center", cellLoc="center")
-    tb.auto_set_font_size(False)
-    tb.set_fontsize(7.6)
-    tb.scale(1.0, 2.05)
-    # widen the two text columns, narrow the numeric ones, so nothing clips
-    ncol = len(header)
-    widths = [0.125, 0.145] + [0.082] * (ncol - 2)
-    widths = [w / sum(widths) for w in widths]
-    for (r, c), cell in tb.get_celld().items():
-        cell.set_linewidth(0.6)
-        cell.set_edgecolor("0.65")
-        cell.set_width(widths[c])
-        if r == 0:
-            cell.set_facecolor((0.90, 0.90, 0.93))
-            cell.set_text_props(weight="bold", fontsize=6.8)
-        if c in (0, 1):
-            cell.set_text_props(ha="left")
-            cell.PAD = 0.04
-    ax.set_title("Efficacy of strong residual prediction on the two Euler families\n"
-                 "$\\Delta$LPIPS = reuse $-$ best predicted (positive = prediction "
-                 "helps); anchor = %.3f\nnumbered column pairs are seeds; "
-                 "'str.' = the strength attaining that optimum" % ANCHOR,
-                 fontsize=9.2, pad=12)
+    X_N, X_FAM, X_BOX, X_RATIO, X_P, X_WL = 0.0, 1.15, (3.5, 5.1), 6.15, 8.0, 9.35
+    for x, lab, ha in ((X_N, "Target", "left"), (X_FAM, "Sampler family", "left"),
+                       (sum(X_BOX) / 2, "Median\ndifference", "center"),
+                       (X_RATIO, "Difference\n/ anchor", "center"),
+                       (X_P - 0.35, "Holm $p$", "center"),
+                       (X_WL, "Wins : losses\n(HareSkip)", "center")):
+        ax.text(x, 0.62, lab, fontsize=8, weight="bold", ha=ha, va="center")
+
+    y = -0.35
+    for N in (5, 10, 15):
+        ax.plot([X_N, 10.2], [y + 0.02] * 2, color="0.65", linewidth=0.7)
+        for i, g in enumerate(SAMPLERS + ["ALL"]):
+            r = d.loc[(N, g)]
+            yc = y - 0.5
+            w = "bold" if g == "ALL" else "normal"
+            if i == 0:
+                ax.text(X_N, yc, "N = %d" % N, fontsize=8.5, weight="bold", va="center")
+            ax.text(X_FAM, yc, "All %d conditions" % r.n_cond if g == "ALL"
+                    else g + (" *" if (N, g) in short else ""),
+                    fontsize=8.2, weight=w, va="center")
+            sig = r.holm_p < 0.05
+            ax.add_patch(plt.Rectangle(
+                (X_BOX[0], y - 0.91), X_BOX[1] - X_BOX[0], 0.82,
+                facecolor=cmap(norm(r.diff_median)), zorder=2,
+                edgecolor="black" if sig else "none", linewidth=1.5 if sig else 0))
+            ax.text(sum(X_BOX) / 2, yc, signed("%+.4f", r.diff_median), fontsize=8.2,
+                    weight=w, ha="center", va="center", zorder=3)
+            ax.text(X_RATIO, yc, signed("%+.3f", r.diff_over_anchor), fontsize=8.2,
+                    weight=w, ha="center", va="center")
+            ax.text(X_P, yc, "< 0.0001" if r.holm_p < 0.0001 else "%.4f" % r.holm_p,
+                    fontsize=8.2, weight=w, ha="right", va="center")
+            for dx, t, ha in ((-0.12, "%d" % r.sig_wins, "right"), (0, ":", "center"),
+                              (0.12, "%d" % r.tea_wins, "left")):
+                ax.text(X_WL + dx, yc, t, fontsize=8.2, weight=w, ha=ha, va="center")
+            y -= 1.0
+        y -= 0.2
+    ax.set_xlim(0, 10.2)
+    ax.set_ylim(y, 1.2)
+    ax.set_title("Stage 4: effect size by sampler family, HareSkip (stochastic) "
+                 "$-$ TeaCache", pad=8)
+
+    cax = fig.add_axes([0.33, 0.055, 0.37, 0.022])
+    cb = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), cax=cax,
+                      orientation="horizontal", ticks=[-0.08, -0.04, 0, 0.04, 0.08])
+    cb.outline.set_linewidth(0.5)
+    cb.ax.tick_params(labelsize=7, width=0.6, length=2.5)
+    cb.ax.grid(False)
+    cb.set_label("median paired difference in damage (LPIPS-VGG)", fontsize=7.5)
+    cax.text(-0.04, 0.5, "less damage\nwith HareSkip", transform=cax.transAxes,
+             fontsize=7.5, ha="right", va="center")
+    cax.text(1.04, 0.5, "less damage\nwith TeaCache", transform=cax.transAxes,
+             fontsize=7.5, ha="left", va="center")
+    foot = ["Black frame: Holm-corrected Wilcoxon $p$ < 0.05 (12 tests).",
+            "Wins and losses are plain sign counts, without ties.",
+            "HareSkip: sigmoid_band_v0.2-r2, median of 3 replicates per condition.",
+            "Anchor: median over the group's conditions of the per-condition maximum "
+            "anchor distance.",
+            "N = 15: TeaCache skips exactly 15 steps in every condition."]
+    foot += ["* TeaCache skipped only %d steps here (target %d)." % (v, k[0])
+             for k, v in sorted(short.items())]
+    fig.text(0.125, -0.06, "\n".join(foot), fontsize=7.2, color="0.25",
+             ha="left", va="top")
     save(fig, "fig8-efficacy-table.png")
 
-    lines = ["Euler-Beta rows: %s (columns strong_effect / strong_best_strength)" % v1,
-             "Euler-Simple rows: %s (columns delta_vs_reuse / best_pred_strength)" % es,
-             "control prompts: %s; seeds %s" % (", ".join(CONTROLS), SEEDS)]
-    for fam, p, cells in rows:
-        lines.append("  %-13s %-22s " % (fam, p) + "  ".join(
-            "s%d: %+.4f @ %.1f" % (sd, cells[sd][0], cells[sd][1])
-            for sd in SEEDS if sd in cells))
-    note("fig8-efficacy-table.png", *lines)
+    nm = pd.read_csv(n15, encoding="utf-8-sig")
+    dd = nm.sigmoid_lpips - nm.tea_forced15_lpips
+    note("fig8-efficacy-table.png",
+         "source: %s (12 rows with sig_mode=median; stochastic = sigmoid_band_v0.2-r2, "
+         "condition value = median of 3 replicates)" % es,
+         "steps TeaCache really skipped: %s; below target: %s" % (m4, short),
+         "independent recount from %s, N=15: " % n15 + "; ".join(
+             "%s median=%+.4f wins:losses=%d:%d" % (g, dd[k].median(), (dd[k] < 0).sum(),
+                                                    (dd[k] > 0).sum())
+             for g, k in [(s, nm.sampler == s) for s in SAMPLERS] +
+             [("ALL", nm.sampler.notna())]),
+         *["  N=%-2d %-12s diff=%+.4f ratio=%+.3f holm_p=%.4f wins:losses=%d:%d tea=%s"
+           % (N, g, r.diff_median, r.diff_over_anchor, r.holm_p, r.sig_wins, r.tea_wins,
+              r.tea_source) for (N, g), r in d.iterrows()])
 
 
 # =============================================================================
