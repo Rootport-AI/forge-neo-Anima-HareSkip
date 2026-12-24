@@ -120,16 +120,19 @@ def test_exact_target_short_circuits_the_monte_carlo(monkeypatch):
     rendered = script._format_hareskip_estimate(
         0.3, 0.05, 0.95, -4.0, 0.0, 1, 2, 3, "monotone_saturate_v0.1", 12
     )
-    assert "≈12 skips" in rendered
+    assert "**12 skips**" in rendered
     assert calls == []
 
 
-def test_exact_target_labels_its_basis():
-    rendered = script._format_hareskip_estimate(
-        0.3, 0.05, 0.95, -4.0, 0.0, 1, 2, 3, "monotone_saturate_v0.1", 12
+def test_exact_target_is_shown_as_a_target_not_an_estimate():
+    # 999 is unreachable, so a step total or a percentage would be nonsense.
+    args = (0.3, 0.05, 0.95, -4.0, 0.0, 1, 2, 3, "monotone_saturate_v0.1")
+    headline, parameters = script._format_hareskip_estimate(*args, 999).split("\n\n")
+    assert headline == (
+        "目標 **999 skips**（exact target。"
+        "100回の抽選で一致しなければ、最も近かった本数）"
     )
-    assert "exact target" in rendered
-    assert "シード平均" not in rendered
+    assert parameters == script._format_hareskip_estimate(*args, 0).split("\n\n")[1]
 
 
 def test_all_streaks_zero_estimates_no_skips():

@@ -41,13 +41,7 @@ def on_after_component(component, **kwargs) -> None:
 
 
 def _reset_for_reload() -> None:
-    """Undo register_callbacks()'s registration state ahead of a Reload UI.
-
-    Known issue (docs/SPEC-alpha.md §5): nothing calls register_callbacks()
-    again after the reload, because hareskip/script.py, which calls it at
-    import, stays cached in sys.modules. The callbacks are gone until Forge
-    restarts.
-    """
+    """Let register_callbacks() run again: Reload UI clears every callback."""
     global _registered
     _registered = False
     CORE_COMPONENTS.clear()
@@ -55,6 +49,8 @@ def _reset_for_reload() -> None:
 
 def register_callbacks() -> None:
     global _registered
+    # "Reload custom script bodies" re-runs scripts/hareskip.py without
+    # clearing the callbacks.
     if _registered:
         return
     try:

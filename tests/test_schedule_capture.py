@@ -17,7 +17,7 @@ from conftest import import_hareskip_script
 
 script = import_hareskip_script()
 
-from hareskip import callbacks, patcher
+from hareskip import calibration_capture, callbacks, patcher
 from hareskip.constants import MODE_HARESKIP
 from hareskip.forge_introspection import sampling_schedule_t_now
 from hareskip.reference_schedule import REFERENCE_T_NOW
@@ -251,3 +251,9 @@ def test_image_seed_comes_from_the_current_iteration(p, expected):
     script._capture_hareskip_image_seed(p)
 
     assert STATE.hareskip_image_seed == expected
+
+
+def test_calibration_header_seed_comes_from_the_current_iteration():
+    p = SimpleNamespace(seeds=[101], all_seeds=[100, 101], seed=100)
+
+    assert calibration_capture._first_seed(p) == 101

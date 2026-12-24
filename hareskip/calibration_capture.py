@@ -173,7 +173,7 @@ def _coefficients_snapshot() -> list[float]:
 
 def _first_seed(p: Any) -> int | None:
     try:
-        seeds = getattr(p, "all_seeds", None)
+        seeds = getattr(p, "seeds", None)
         if seeds:
             return int(seeds[0])
     except Exception:

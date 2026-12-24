@@ -117,10 +117,11 @@ def test_resolve_recommendation_miss_falls_back_to_reuse():
     assert "Reuse" in resolved["status"]
 
 
-def test_resolve_recommendation_steps_reflected_in_status():
+def test_resolve_recommendation_status_keeps_calibration_point_at_other_steps():
     script = import_hareskip_script()
     resolved = script._resolve_recommendation("Euler", "Beta", 42)
-    assert "42" in resolved["status"]
+    assert "(42 steps)" in resolved["status"]
+    assert resolved["status"].endswith("calibrated at 15 skips / 30 steps")
 
 
 def test_ui_smoke_txt2img_returns_39_args_and_does_not_raise():

@@ -13,16 +13,20 @@ unavailable in this test environment); ``tests/conftest.py`` provides
 can be imported and its infotext helpers exercised directly, mirroring how
 ``tests/test_arg_sync.py`` avoids importing gradio by parsing script.py as
 text — here we go one step further and actually import+run the functions.
+
+The Shift-mismatch warning, also TeaCache-only, is covered at the end.
 """
 
 from __future__ import annotations
+
+import pytest
 
 from conftest import import_hareskip_script
 
 script = import_hareskip_script()
 
 from hareskip.constants import MODE_HARESKIP, MODE_MANUAL, MODE_TEACACHE
-from hareskip.state import STATE
+from hareskip.state import STATE, TEA_PROFILE_DEFAULT
 
 
 class _FakeProcessing:
@@ -147,3 +151,28 @@ def test_tea_skipped_steps_isolated_across_passes():
     assert p2.extra_generation_params["Tea skipped_steps"] == "20"
     # First image's infotext dict is untouched by the second pass.
     assert p1.extra_generation_params["Tea skipped_steps"] == "10 12"
+
+
+# --- Shift-mismatch warning --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_warnings"),
+    [(MODE_TEACACHE, 1), (MODE_HARESKIP, 0), (MODE_MANUAL, 0)],
+)
+def test_shift_mismatch_warns_only_in_teacache_mode(
+    monkeypatch, mode, expected_warnings
+):
+    messages: list[str] = []
+    monkeypatch.setattr(script, "warning", messages.append)
+    monkeypatch.setattr(script, "_model_sampling_shift", lambda: 1.0)
+    monkeypatch.setattr(STATE, "hareskip_enabled", True)
+    monkeypatch.setattr(STATE, "hareskip_mode", mode)
+    # The default preset is fitted for Shift 3.
+    monkeypatch.setattr(STATE, "tea_coefficient_profile", TEA_PROFILE_DEFAULT)
+    monkeypatch.setattr(STATE, "tea_shift_warned_keys", set())
+
+    script._check_profile_shift_match()
+
+    assert len(messages) == expected_warnings
+    assert all(m.startswith("hareskip_shift_mismatch ") for m in messages)

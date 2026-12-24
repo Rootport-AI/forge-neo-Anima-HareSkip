@@ -51,6 +51,9 @@ from __future__ import annotations
 
 from .state import RESREFINE_FORMULA_LINEAR
 
+# The calibration point shared by every row below, for the button's status text.
+CALIBRATED_AT = "15 skips / 30 steps"
+
 # formula constants come from hareskip.state (not a string literal here) so a
 # typo or a future rename of a RESREFINE_FORMULA_* constant is caught by
 # import, not silently mismatched against the dropdown's actual choices.

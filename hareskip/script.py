@@ -18,7 +18,7 @@ from .auto_teacache import (
     apply_auto_teacache_row_to_state,
     parse_auto_teacache_csv,
 )
-from .callbacks import CORE_COMPONENTS, register_callbacks
+from .callbacks import CORE_COMPONENTS
 from .constants import (
     EXPECTED_UI_ARG_COUNT,
     HARESKIP_MODES,
@@ -30,9 +30,7 @@ from .constants import (
 from .manual_skip import (
     ManualSkipError,
     parse_manual_lines,
-    parse_manual_steps,
     validate_manual_lines,
-    validate_manual_steps,
 )
 from .diagnostics import log_generation_start, log_timing_summary
 from .logging import error, exception, info, warning
@@ -44,7 +42,7 @@ from .probability_models import (
     METHOD_VERSION,
     PROBABILITY_MODELS,
 )
-from .recommended_settings import lookup_recommendation
+from .recommended_settings import CALIBRATED_AT, lookup_recommendation
 from .reference_schedule import (
     REFERENCE_NUM_STEPS,
     REFERENCE_SCHEDULE_LABEL,
@@ -73,8 +71,6 @@ from .state import (
     _normalize_range,
 )
 from .timing import start_sampling
-
-register_callbacks()
 
 
 class Script(scripts.Script):
@@ -334,8 +330,8 @@ class Script(scripts.Script):
                 )
                 resrefine_recommend_status = gr.Markdown(
                     "Reads the current sampler/scheduler/steps and applies "
-                    "calibrated values (Euler families only; others fall "
-                    "back to Reuse). Re-click after changing the sampler.",
+                    "calibrated values (Euler with Beta or Simple only; others "
+                    "fall back to Reuse). Re-click after changing the sampler.",
                     elem_id="resrefine-recommend-status",
                 )
                 resrefine_use_prediction_after_progress = gr.Slider(
@@ -1566,10 +1562,12 @@ def _check_profile_shift_match() -> None:
 
     A calibrated preset's coefficients are fitted for a specific Shift; running
     it at a different shift moves the sigma schedule off the fitted domain and
-    silently distorts skip decisions. daraskme/Identity carry no Shift and are
-    skipped. Warns once per (preset shift, effective shift) pair per session.
+    silently distorts skip decisions. The other modes do not use the
+    coefficients to decide, so only TeaCache mode warns. daraskme/Identity
+    carry no Shift and are skipped. Warns once per (profile, effective shift)
+    pair per session.
     """
-    if not STATE.hareskip_enabled:
+    if not STATE.hareskip_enabled or STATE.hareskip_mode != MODE_TEACACHE:
         return
     expected = tea_expected_shift_for_profile(STATE.tea_coefficient_profile)
     if expected is None:
@@ -1752,7 +1750,7 @@ def _resolve_recommendation(sampler: str, scheduler: str, steps: int) -> dict:
         f"**{sampler} + {scheduler}** ({steps} steps) -> "
         f"{row['formula']} (strength {row['prediction_strength']:.2f}, "
         f"EMA smoothing {row['slope_ema_smoothing']:.2f}) — calibrated at "
-        f"{row['apply_prediction_from_skip']} skips / {steps} steps"
+        f"{CALIBRATED_AT}"
     )
     return {
         "formula": row["formula"],
@@ -1845,18 +1843,13 @@ def _estimate_skip_count(
     zones,
     streaks,
     model_name,
-    exact_target=0,
 ) -> float:
     """Mean skip count over the reference schedule for the given settings.
 
     Monte Carlo over ``_HARE_ESTIMATE_SEEDS`` deterministic seeds against
     ``reference_schedule.REFERENCE_T_NOW`` (display only — never the sampling
-    path). An enabled ``exact_target`` is returned as is, even if it is
-    unreachable: the generator gives up after ``max_resample`` tries and keeps
-    the nearest. Inputs are expected pre-normalised by the caller.
+    path). Inputs are expected pre-normalised by the caller.
     """
-    if exact_target > 0:
-        return float(exact_target)
     total = 0
     for i in range(_HARE_ESTIMATE_SEEDS):
         seed = _HARE_ESTIMATE_SEED_BASE + i * _HARE_ESTIMATE_SEED_STRIDE
@@ -1887,6 +1880,9 @@ def _format_hareskip_estimate(
 ) -> str:
     """Two-line Markdown summary: estimated skip count plus model parameters.
 
+    With ``exact_target`` set, the first line shows that target instead; it is
+    not a prediction, because the generator can miss it.
+
     Raw UI values are normalised with the same helpers ``RuntimeState`` uses,
     so a reversed window, a blank Number or an unknown model name renders a
     sane figure instead of raising. Wrapped in a broad try/except so a UI
@@ -1909,21 +1905,23 @@ def _format_hareskip_estimate(
         if model_name not in PROBABILITY_MODELS:
             model_name = DEFAULT_PROBABILITY_MODEL
 
-        mean = _estimate_skip_count(
-            aggressiveness, window, zones, streaks, model_name, exact_target
-        )
-        count = int(round(mean))
-        pct = int(round(100.0 * count / REFERENCE_NUM_STEPS))
-        basis = (
-            "exact target"
-            if exact_target > 0
-            else f"{_HARE_ESTIMATE_SEEDS}シード平均"
-        )
-        headline = (
-            f"**≈{count} skips / {REFERENCE_NUM_STEPS} steps** "
-            f"（約{pct}%時短、"
-            f"{REFERENCE_SCHEDULE_LABEL} 基準・{basis}）"
-        )
+        if exact_target > 0:
+            headline = (
+                f"目標 **{exact_target} skips**"
+                "（exact target。100回の抽選で一致しなければ、"
+                "最も近かった本数）"
+            )
+        else:
+            mean = _estimate_skip_count(
+                aggressiveness, window, zones, streaks, model_name
+            )
+            count = int(round(mean))
+            pct = int(round(100.0 * count / REFERENCE_NUM_STEPS))
+            headline = (
+                f"**≈{count} skips / {REFERENCE_NUM_STEPS} steps** "
+                f"（約{pct}%時短、{REFERENCE_SCHEDULE_LABEL} 基準・"
+                f"{_HARE_ESTIMATE_SEEDS}シード平均）"
+            )
 
         params = get_model(model_name).params_from_aggressiveness(aggressiveness)
         summary = (

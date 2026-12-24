@@ -80,11 +80,11 @@ top-K の deterministic 選択、prompt/seed 過適合、軽量 NN 生成は不�
 
 **「Load recommended settings」ボタン（2026-09-16〜）**: ResRefine アコーディオンの formula ドロップダウン直上に置かれた `gr.Button`（`elem_id="resrefine-load-recommended"`）。以下のいずれもクリック時（`btn.click`）にのみ発生し、生成時に隠れた解決は一切行われない。
 
-- **捕獲経路**: 本体（Forge Neo core）の `{tabname}_sampling` / `{tabname}_scheduler` / `{tabname}_steps` コンポーネント（`tabname` = `txt2img`/`img2img`）を、モジュール import 時にグローバル登録される `hareskip.callbacks.on_after_component`（`script_callbacks.on_after_component`、ControlNet の `on_after_component` + elem_id フィルタ方式を踏襲）が `CORE_COMPONENTS`（elem_id をキーにした dict）へ捕獲する。per-Script の遅延登録では、拡張の `ui()` 構築時点で本体サンプラー欄が既に生成済みのため取り逃すので、import 時のグローバル登録が必須。
+- **捕獲経路**: 本体（Forge Neo core）の `{tabname}_sampling` / `{tabname}_scheduler` / `{tabname}_steps` コンポーネント（`tabname` = `txt2img`/`img2img`）を、`scripts/hareskip.py` の実行時にグローバル登録される `hareskip.callbacks.on_after_component`（`script_callbacks.on_after_component`、ControlNet の `on_after_component` + elem_id フィルタ方式を踏襲）が `CORE_COMPONENTS`（elem_id をキーにした dict）へ捕獲する。per-Script の遅延登録では、拡張の `ui()` 構築時点で本体サンプラー欄が既に生成済みのため取り逃すので、スクリプト読み込み時のグローバル登録が必須。
 - **押下時解決**: `resrefine_load_recommended.click(fn=_hareskip_apply_recommended_ui, inputs=[CORE_COMPONENTS[...]の該当タブ3キー], outputs=[formula, strength, slope_ema, use_after, apply_from_skip, taylor2_curve_strength(interactiveのみ), curve_ema(interactiveのみ), status])`。値計算は gradio 非依存の `_resolve_recommendation(sampler, scheduler, steps)`（`hareskip/recommended_settings.py` の `lookup_recommendation` を引く）が担い、`_hareskip_apply_recommended_ui` がそれを gradio の `gr.update` に変換するだけの薄い皮。interactivity の判定は既存の `_hareskip_prediction_control_updates` を実際に呼び出して合成する（ロジックの重複コピーを避けるため）。
 - **生成時の隠れた解決は無い**: ボタンは `script_args` に入らず（UI 引数数は 39 のまま不変）、`STATE` も変えない。書き込むのは formula ドロップダウンとスライダーの**表示値そのもの**であり、生成パスはそれらの表示値を通常どおり読むだけ。ボタンに一度も触れなければ挙動は完全に不変。
 - **該当なし → Reuse。他の値は不変**: `lookup_recommendation` が `None` を返した場合（サンプラー・スケジューラの完全一致なし。例: `Euler a` は `Euler` 行にマッチしない）、formula は `Reuse (residual only)` に切り替わるが、`prediction_strength` / `slope_ema_smoothing` / `use_prediction_after_progress` / `apply_prediction_from_skip` の値は**変更しない**（Reuse では使われない値であり、ユーザーが実験中の値を破壊しないため）。status Markdown に「No calibrated entry for **<sampler> + <scheduler>** — applied Reuse (residual only), the safe default.」を表示する。
-- **フォールバック無効化の挙動**: 拡張の `ui()` 構築時点で、当該タブの `{tabname}_sampling`/`_scheduler`/`_steps` の3キーが `CORE_COMPONENTS` に揃っていない場合（Settings → User interface → Parameter order で `scripts` が `sampler` より前に並べ替えられている等）、ボタンは `interactive=False` で無効化され、status に代替の案内文（Parameter order の確認を促す文言）を表示する。txt2img/img2img は別タブとして個別に判定し、片方のタブ構築時点でもう片方の3キーが未捕獲であることは正常であり待たない。Reload UI の後は捕獲が行われないため、Forge を再起動するまでボタンは無効になる（§5-1）。
+- **フォールバック無効化の挙動**: 拡張の `ui()` 構築時点で、当該タブの `{tabname}_sampling`/`_scheduler`/`_steps` の3キーが `CORE_COMPONENTS` に揃っていない場合（Settings → User interface → Parameter order で `scripts` が `sampler` より前に並べ替えられている等）、ボタンは `interactive=False` で無効化され、status に代替の案内文（Parameter order の確認を促す文言）を表示する。txt2img/img2img は別タブとして個別に判定し、片方のタブ構築時点でもう片方の3キーが未捕獲であることは正常であり待たない。
 - テーブル本体（サンプラー×スケジューラごとの推奨値、較正出所、行の追加方法、既知の限界）は `docs/RECOMMENDED-SETTINGS.md` / `docs/RECOMMENDED-SETTINGS.json` を正本ドキュメントとする（数値の正本は `hareskip/recommended_settings.py`）。
 
 ### 3.2 forward パッチとモードディスパッチ
@@ -274,7 +274,9 @@ skip_seed = int(sha256(f"{image_seed}|hareskip|{offset}").hexdigest(), 16) mod 2
 
 `Hare probability_model` の既定値は 2026-09-01 以降 `monotone_saturate_v0.1`（旧既定 `sigmoid_band_v0.1`）。未知のモデル名（将来の破棄・改名など）が来た場合は既定モデルへ例外なくフォールバックする。
 
-**ステップ番号は 1 始まりで統一**: ログ・infotext のユーザー可視ステップ表記はすべて 1 始まりで Forge の `Sampling steps` 数と一致する（例 `step=10/30`、`Manual skipped_steps = 10 12`）。内部インデックスは 0 始まりで格納し、出力時にのみ `+1` 変換する（表示を直すために格納表現を変えない）。2026-07-13（`5c20835`）に `hareskip_call=` / `hareskip_step=` / `hareskip_summary=` の残る0始まり表記箇所を共通ヘルパ `_fmt_step_display`（`STATE.generation_steps` 既知なら `{n+1}/{total}`、未知なら `{n+1}`）で統一。同コミットで decision reason も整理: Manual Skip の通常フル演算は `reason=manual_full`（従来 Tea 専用語彙の `threshold` に誤フォールバックしていた）、`_hareskip_log_call` は明示 reason 引数を先頭に置き ResRefine スロット理由をその後に付す（例 `reason=manual,0:formula,1:formula`）。
+**ステップ番号は 1 始まりで統一**: ログ・infotext のユーザー可視ステップ表記はすべて 1 始まりで Forge の `Sampling steps` 数と一致する（例 `step=10/30`、`Manual skipped_steps = 10 12`）。内部インデックスは 0 始まりで格納し、出力時にのみ `+1` 変換する（表示を直すために格納表現を変えない）。2026-07-13（`5c20835`）に `hareskip_call=` / `hareskip_step=` / `hareskip_summary=` の残る0始まり表記箇所を共通ヘルパ `_fmt_step_display`（`STATE.generation_steps` 既知なら `{n+1}/{total}`、未知なら `{n+1}`）で統一。
+
+**判定理由（`hareskip_call=` の `reason=`）**: スキップと通常のフル演算は、HareSkip では `hareskip` / `hareskip_full`、Manual Skip では `manual` / `manual_full` と記録する。`threshold` は TeaCache だけが使う。強制フル・dry run・calibration capture の理由はこれらより優先する。ResRefine のスロット理由があれば後ろに付ける（例 `reason=manual,0:formula,1:formula`）。
 
 verbose_trace 有効時はステップ毎に `hareskip_step=` で z_i / p_i / skip をコンソール出力。パターン一括生成時は `hareskip_pattern=` サマリを 1 行出力。
 
@@ -282,23 +284,22 @@ verbose_trace 有効時はステップ毎に `hareskip_step=` で z_i / p_i / sk
 
 ### 4.8 推定スキップ本数の表示（2026-09-01〜）
 
-HareSkip モードの Markdown 表示（`hareskip_estimate_md`）は、a・skip window・ゾーン境界・streak 上限・確率モデル・exact_target の現在値から**推定スキップ本数**を算出して表示する。
+HareSkip モードの Markdown 表示（`hareskip_estimate_md`）は、a・skip window・ゾーン境界・streak 上限・確率モデルの現在値から**推定スキップ本数**を算出して表示する。
 
-- **参照スケジュールの出所と凍結**: `hareskip/reference_schedule.py` の `REFERENCE_T_NOW`（30 値）は `experiment-HareSkip/v02-proposal/r2/derivation_r2.json` の `["trajectory"]`（ER SDE-Beta 30-step, Shift 3.0 の `t_now` 列、monotone-r2 較正で使用したもの）を 9 桁に丸めて転記した凍結値。`REFERENCE_SCHEDULE_LABEL = "Beta 30-step (Shift 3)"` として表示に必ず併記する。stdlib のみ（Forge/gradio/numpy/torch 非依存）。
+- **参照スケジュールの出所と凍結**: `hareskip/reference_schedule.py` の `REFERENCE_T_NOW`（30 値）は `experiment-HareSkip/v02-proposal/r2/derivation_r2.json` の `["trajectory"]`（ER SDE-Beta 30-step, Shift 3.0 の `t_now` 列、monotone-r2 較正で使用したもの）を 9 桁に丸めて転記した凍結値。`REFERENCE_SCHEDULE_LABEL = "Beta 30-step (Shift 3)"` として推定本数に必ず併記する。stdlib のみ（Forge/gradio/numpy/torch 非依存）。
 - **決定論 32 シード Monte Carlo**: `_estimate_skip_count` が `_HARE_ESTIMATE_SEEDS = 32` 本の固定シード列（`seed = 1 + i·7919`）で `REFERENCE_T_NOW` に対し `generate_skip_pattern` を回し、`skip_count` の平均を取る。同じ設定値なら常に同じ数字になる（実測 32 draws ≈ 1.7ms）。
 - **整数丸め**: 平均は `int(round(mean))` で本数へ、`round(100 * count / REFERENCE_NUM_STEPS)` で概算時短％へ丸める。
-- **exact_target 有効時は MC を回さず短絡**: `hareskip_exact_target > 0` のとき `_estimate_skip_count` は即座に `float(exact_target)` を返す（`generate_skip_pattern` を呼ばない）。`generate_skip_pattern(exact_target=...)` 自体が再抽選で目標値に一致させるため、表示側で再現する必要がない。
+- **exact_target 有効時は推定せず、目標を表示する**: 100 回の再抽選で一致するとは限らないため、結果の予測としては扱わず、割合・総ステップ数・参照スケジュール名も出さない。
 - **表示専用・生成経路に影響しない**: この参照スケジュールとその上の Monte Carlo 平均は UI プレビューのみに使われ、実際の生成（`callbacks.py` が捕捉する実スケジュールの `t_now`）には一切フィードバックされない。
-- **実運用スケジュールとの差に注意**: 実際のサンプラー／スケジューラ／shift／step 数が参照（Beta 30-step, Shift 3）と異なる場合、表示される本数は目安に過ぎない。表示文言には常に `REFERENCE_SCHEDULE_LABEL` を含め、参照との相違を示す。TODO: 実運用スケジュールが既知の場面（生成直前など）向けに、実スケジュールでの再推定を検討する。
+- **実運用スケジュールとの差に注意**: 実際のサンプラー／スケジューラ／shift／step 数が参照（Beta 30-step, Shift 3）と異なる場合、表示される本数は目安に過ぎない。TODO: 実運用スケジュールが既知の場面（生成直前など）向けに、実スケジュールでの再推定を検討する。
 
-出力は2行の Markdown（`_format_hareskip_estimate`）: 1行目が `**≈N skips / 30 steps**（約M%時短、Beta 30-step (Shift 3) 基準・32シード平均）`（exact_target 有効時は「exact target」表記）、2行目が `` `model=... p_cap=... z_enter=... tau_enter=...`` （立ち下がりを持つモデルのみ `z_exit=...` を追加）。不正入力（未知モデル名、逆転した window/ゾーン、範囲外の streak・exact_target）は既存の正規化ヘルパ（`_clamp_float` / `_normalize_range` / `_clamp_int_default`）で丸め込んだ上で計算するため例外を出さず、万一の失敗時は broad `try/except` で `` `skip estimate unavailable` `` にフォールバックする。
+出力は2行の Markdown（`_format_hareskip_estimate`）: 1行目が `**≈N skips / 30 steps**（約M%時短、Beta 30-step (Shift 3) 基準・32シード平均）`（exact_target 有効時は `目標 **N skips**（exact target。100回の抽選で一致しなければ、最も近かった本数）`）、2行目が `` `model=... p_cap=... z_enter=... tau_enter=...`` （立ち下がりを持つモデルのみ `z_exit=...` を追加）。不正入力（未知モデル名、逆転した window/ゾーン、範囲外の streak・exact_target）は既存の正規化ヘルパ（`_clamp_float` / `_normalize_range` / `_clamp_int_default`）で丸め込んだ上で計算するため例外を出さず、万一の失敗時は broad `try/except` で `` `skip estimate unavailable` `` にフォールバックする。
 
 ---
 
 ## 5. 既知の制約・α版の限界
 
 1. **未修正の不具合**: 2026-12-24 にコードの読解とシミュレーションで見つけたもの。実際に動かした Forge での再現は確認していない。
-   - **Reload UI の後**: `register_callbacks()` は `hareskip/script.py` の import 時にしか呼ばれず、Reload UI では再 import されない。Forge を再起動するまでステップ計数とスケジュール捕捉が止まり、HareSkip と Manual Skip は全ステップをフル演算し（Manual Skip は警告なし）、TeaCache は進行度を誤る。
    - **参照画像**: 差し替えた forward が `ref_latents` を読まないため、拡張が有効な間は全モードで警告なく無視される。
    - **`AND` プロンプトと MultiDiffusion（img2img）**: residual を cond / uncond の別でしか保存しないため、複数のプロンプトやタイルが互いに上書きし、スキップしたステップが誤った値を使う。通常は警告も出ない。
 

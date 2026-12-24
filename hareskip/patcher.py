@@ -369,6 +369,10 @@ def _hareskip_forward_body(
     if x_B_T_H_W_D.dtype == torch.float16:
         x_B_T_H_W_D = x_B_T_H_W_D.float()
 
+    # Log reason when no force-full reason applies. TeaCache has no tag: its log
+    # falls back to "threshold", the rel_l1 test that decides there.
+    mode_tag = "hareskip" if hareskip_mode else "manual" if manual_mode else None
+
     if should_calc:
         ori_x = x_B_T_H_W_D.to(cache_device)
         for block in model.blocks:
@@ -417,19 +421,12 @@ def _hareskip_forward_body(
             STATE.hareskip_first_full_calcs += 1
         if force_full_reason:
             STATE.hareskip_forced_full_calcs += 1
-        # Manual Skip's normal full compute (no shared force-full) has no
-        # rel_l1 "threshold" semantics; tag it explicitly so the log doesn't
-        # fall back to reason=threshold. Tea / HareSkip pass force_full_reason
-        # (or None) exactly as before.
-        full_reason = force_full_reason
-        if manual_mode and force_full_reason is None:
-            full_reason = "manual_full"
         _hareskip_log_call(
             "full",
             step_index,
             progress,
             rels,
-            reason=full_reason,
+            reason=force_full_reason or (f"{mode_tag}_full" if mode_tag else None),
             late_phase=False,
             skip_streak=0,
             slot_actions={},
@@ -464,16 +461,12 @@ def _hareskip_forward_body(
                 STATE.hareskip_fallback_reasons[reason] = (
                     STATE.hareskip_fallback_reasons.get(reason, 0) + 1
                 )
-        # Log reason tag: Tea's default skip reason is the rel_l1 "threshold";
-        # Manual Skip's is the explicit user list, so tag it "manual" (the log
-        # helper only uses this fallback when no per-slot resrefine reason set).
-        skip_reason_tag = "manual" if manual_mode else None
         _hareskip_log_call(
             decision,
             step_index,
             progress,
             rels,
-            reason=skip_reason_tag,
+            reason=mode_tag,
             late_phase=late_phase,
             skip_streak=skip_streak,
             slot_actions=slot_actions,
@@ -1057,13 +1050,10 @@ def _hareskip_log_call(
     action_text = ",".join(
         f"{key}:{slot_actions[key]}" for key in sorted(slot_actions)
     ) or "None"
-    # Reason assembly: an explicit reason argument (e.g. "manual", "manual_full",
-    # a force-full reason) is authoritative and goes FIRST; per-slot resrefine
-    # reasons are appended after it. When no explicit reason is given, fall back
-    # to the per-slot reasons alone, or "threshold" (Tea's rel_l1 default) if
-    # those are empty too. This keeps the caller-supplied tag from being
-    # swallowed by non-empty slot reasons (e.g. Manual Skip with the Reuse
-    # formula, which always fills slot reasons with "formula").
+    # An explicit reason (mode tag or force-full reason) goes first, so the
+    # per-slot resrefine reasons cannot hide it (Reuse always fills them with
+    # "formula"). Only TeaCache may pass none: its log then shows the slot
+    # reasons alone, or "threshold" if those are empty too.
     slot_reason_text = ",".join(
         f"{key}:{slot_reasons[key]}" for key in sorted(slot_reasons) if slot_reasons[key]
     )

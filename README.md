@@ -40,7 +40,7 @@ Each of the three trajectory zones (danger/middle/safe) has its own slider, righ
 
 ## Estimated Skip Count
 
-The Markdown line under the HareSkip controls previews roughly how many steps your current settings (aggressiveness, skip window, zone boundaries, streak limits, probability model, exact target) would skip, against a frozen 30-step reference schedule — it updates live as you adjust the sliders. This number is a **preview only**: it is computed against a fixed reference trajectory, not your actual sampler/scheduler/shift/step count, so treat it as a ballpark rather than a guarantee for your own run.
+The Markdown line under the HareSkip controls previews roughly how many steps your current settings (aggressiveness, skip window, zone boundaries, streak limits, probability model) would skip, against a frozen 30-step reference schedule — it updates live as you adjust the sliders. This number is a **preview only**: it is computed against a fixed reference trajectory, not your actual sampler/scheduler/shift/step count, so treat it as a ballpark rather than a guarantee for your own run. With an exact skip target set, the line shows that target instead of an estimate.
 
 ## Debug Accordion: Exact Skip Target and Probability Model
 
@@ -80,7 +80,7 @@ Forge Neo can cache Gradio UI component defaults (slider ranges, default values,
 - Samplers that call the model more than once per step (DPM++ SDE, DPM++ 2s a RF, Heun, DPM2, Restart, Kohaku LoNyu Yog): HareSkip mode computes every step in full and logs `unsupported_sampler`.
 - DDIM and PLMS are not supported, because Forge neo's formulas for them do not fit Anima.
 - With Hires. fix, the skip pattern recorded in the image metadata is that of the second pass only.
-- Known issues: after Reload UI, restart Forge neo; until then the extension does not skip correctly (HareSkip and Manual Skip compute every step, Manual Skip without any warning). Reference images ("[Anima] Enable Reference") are ignored while the extension is enabled. With `AND` prompts or MultiDiffusion, skipped steps can reuse the wrong values.
+- Known issues: reference images ("[Anima] Enable Reference") are ignored while the extension is enabled. With `AND` prompts or MultiDiffusion, skipped steps can reuse the wrong values.
 
 ## Documentation
 
