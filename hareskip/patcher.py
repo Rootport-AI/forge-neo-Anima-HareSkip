@@ -250,6 +250,7 @@ def _hareskip_forward_body(
     _ensure_hareskip_num_blocks(model)
 
     orig_shape = list(x.shape)
+    x = _append_reference_latents(x)
     x = _pad_to_patch_size_5d(
         x,
         (
@@ -310,7 +311,18 @@ def _hareskip_forward_body(
             rels[key] = _tea_update_slot(item, modulated_slice)
             slot_should_calc[key] = bool(item["should_calc"])
 
-    if hareskip_mode:
+    # Evaluated on every call, whatever the mode: it counts the calls of a step.
+    sigmas = transformer_options.get("sigmas")
+    if _several_entries_per_side(
+        cache,
+        step_index,
+        cond_or_uncond,
+        int(x.shape[0]),
+        None if sigmas is None else len(sigmas),
+    ):
+        should_calc = True
+        force_full_reason = "several_prompts_or_tiles"
+    elif hareskip_mode:
         # Shared force-full (first_call / missing_residual) is evaluated FIRST
         # so a skip can never be applied before residuals exist.
         shared_force = _shared_force_full_reason(cache, cond_or_uncond)
@@ -508,6 +520,23 @@ def _prepare_embedded_sequence(model: Any, x: Any, fps: Any, padding_mask: Any):
     return model.prepare_embedded_sequence(x, padding_mask=padding_mask)
 
 
+def _append_reference_latents(x: Any):
+    """Append Forge's reference images along the frame axis, as its forward does."""
+    import torch
+    from backend.nn import anima
+
+    # Only builds that check the setting in this module import opts here; newer
+    # ones leave ref_latents empty when it is off.
+    opts = getattr(anima, "opts", None)
+    if opts is not None and not opts.anima_do_reference:
+        return x
+    for ref in anima.dynamic_args.ref_latents:
+        if x.shape[0] == 2:
+            ref = torch.cat((ref, ref), dim=0)
+        x = torch.cat((x, ref.to(x)), dim=2)
+    return x
+
+
 def _pad_to_patch_size_5d(x: Any, patch_size: tuple[int, int, int]):
     if len(getattr(x, "shape", ())) != 5:
         raise RuntimeError(f"expected 5D latent tensor, got shape={_shape(x)}")
@@ -616,6 +645,39 @@ def _batch_per_slot(x: Any, cond_or_uncond: Any) -> int:
     if slots <= 0 or total % slots != 0:
         raise RuntimeError(f"invalid cond_or_uncond={cond_or_uncond} for batch={total}")
     return total // slots
+
+
+def _several_entries_per_side(
+    cache: dict[str, Any],
+    step_index: int,
+    cond_or_uncond: list[int],
+    rows: int,
+    images: int | None,
+) -> bool:
+    """True once a side (cond or uncond) has held several prompts or tiles.
+
+    There is one residual slot per side, so ``AND`` prompts and MultiDiffusion
+    tiles would overwrite each other's residuals. They show up as a side that
+    repeats within one step, or as a call without exactly ``images`` rows per
+    side (not checked when ``images`` is None, i.e. Forge did not report it).
+    The result then stays True for the rest of the sampling pass.
+    """
+    if cache.get("seen_step") != step_index:
+        cache["seen_step"] = step_index
+        cache["seen_keys"] = []
+    seen = cache["seen_keys"]
+    seen += cond_or_uncond
+    if not cache.get("refused") and (
+        len(set(seen)) < len(seen)
+        or (images is not None and rows != images * len(cond_or_uncond))
+    ):
+        cache["refused"] = True
+        STATE.hareskip_unavailable_reason = "several_prompts_or_tiles"
+        warning(
+            "hareskip_unsupported reason=several_prompts_or_tiles; "
+            "computing every step"
+        )
+    return bool(cache.get("refused"))
 
 
 def _tea_update_slot(slot: dict[str, Any], modulated_slice: Any) -> float | None:

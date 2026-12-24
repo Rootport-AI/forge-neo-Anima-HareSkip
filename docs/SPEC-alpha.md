@@ -89,7 +89,7 @@ top-K の deterministic 選択、prompt/seed 過適合、軽量 NN 生成は不�
 
 ### 3.2 forward パッチとモードディスパッチ
 
-- `hareskip/patcher.py` が `backend.nn.anima.Anima.forward` を monkey patch（`_forward` を先に探すが、`b6164214` にも `8b582a82` にも存在しない）。DiT forward 全体（embed → t_embedder → blocks ループ → final_layer → unpatchify）を再実装し、blocks ループをスキップ可能化する。
+- `hareskip/patcher.py` が `backend.nn.anima.Anima.forward` を monkey patch（`_forward` を先に探すが、`b6164214` にも `8b582a82` にも存在しない）。DiT forward 全体（参照画像の連結 → embed → t_embedder → blocks ループ → final_layer → unpatchify）を再実装し、blocks ループをスキップ可能化する。
 - 唯一の分岐点は `_hareskip_forward_body` のステップ毎判定ブロック。それ以外（embed, ResRefine residual 適用など）は共通。
 
 ```python
@@ -99,7 +99,9 @@ manual_mode = STATE.hareskip_mode == MODE_MANUAL
 tea_mode = not (hareskip_mode or manual_mode)
 compute_rel_l1 = tea_mode or STATE.calibration_capture_active()
 ...
-if hareskip_mode:
+if _several_entries_per_side(cache, step_index, cond_or_uncond, rows, images):
+    should_calc, force_full_reason = True, "several_prompts_or_tiles"
+elif hareskip_mode:
     shared_force = _shared_force_full_reason(cache, cond_or_uncond)  # first_call / missing_residual
     should_calc = (shared_force is not None) or _hareskip_should_calc(step_index)
 elif manual_mode:
@@ -109,6 +111,9 @@ else:  # MODE_TEACACHE
     # 旧 accumulator → threshold → _tea_force_full_reason 経路をビット同一で維持
 ```
 
+- `_several_entries_per_side`（全モード共通。モード別の判定より**前**に、model call ごとに必ず評価）: residual の保存場所は cond / uncond の側ごとに 1 つしかないので、`AND` プロンプトや MultiDiffusion のタイルでは、別のプロンプトやタイルの値を使ってしまう。次のどちらかで検出し、その sampling pass の残りを全ステップ計算する（理由は `several_prompts_or_tiles`、警告は 1 回）。
+  - 1 ステップの中で、同じ側が 2 回以上現れる。
+  - 1 回の call の行数が「画像の枚数 × 側の数」と違う。画像の枚数は `transformer_options["sigmas"]` の長さ。この値が無ければ、この検査だけを省く。
 - `_shared_force_full_reason`（HareSkip と Manual Skip が呼ぶ。スキップ判定より**先に**評価）: `hareskip_model_calls == 1` → `first_call`、いずれかの slot に `previous_residual` が無ければ → `missing_residual`。TeaCache は同じ検査を `_tea_force_full_reason` の中で行う。これで「residual が存在する前にスキップしない」ことを全モードで保証する。
 - HareSkip モードでは Tea 専用の force-full 理由（`outside_progress` / `force_full_interval` / `max_skip_streak`）は**参照しない**。streak とガードは pattern 側が所有する。
 - HareSkip と Manual Skip では modulated input + rel_l1 計算をスキップして計算コストを節約（calibration capture 有効時を除く。`compute_rel_l1` で制御）。
@@ -262,21 +267,23 @@ skip_seed = int(sha256(f"{image_seed}|hareskip|{offset}").hexdigest(), 16) mod 2
 
 ### 4.7 infotext キー一覧（`script.py` で確認）
 
-すべて `postprocess_image` / 生成開始フックで書き込む。pattern 実現値（`skip_window` / `zone_boundaries` 以下のキー）は pattern が最初の forward で遅延生成されるため `postprocess_image` で書き込む設計。
+すべて `postprocess_image` / 生成開始フックで書き込む。pattern の値（`skip_window` / `zone_boundaries` 以下のキー）は pattern が最初の forward で遅延生成されるため `postprocess_image` で書き込む設計。
 
 | モード/層 | キー |
 | --- | --- |
 | 共通（identity） | `HareSkip enabled`, `HareSkip mode` |
-| HareSkip モードのみ | `Hare method`, `Hare method_version`, `Hare probability_model`, `Hare aggressiveness`, `Hare skip_seed_offset`, `Hare zone_streaks`（例 `1/2/3`、常時記録）（生成開始時）／`Hare skip_window`（例 `0.05-0.95`）, `Hare zone_boundaries`（例 `-4.0/0.0`）, `Hare params`, `Hare skipped_steps`, `Hare skip_count`, `Hare skip_seed`（`postprocess_image`）／`Hare exact_target`（`hareskip_exact_target > 0` のときのみ記録）／スケジュール失敗時のみ `Hare pattern = "unavailable"` |
+| HareSkip モードのみ | `Hare method`, `Hare method_version`, `Hare probability_model`, `Hare aggressiveness`, `Hare skip_seed_offset`, `Hare zone_streaks`（例 `1/2/3`、常時記録）（生成開始時）／`Hare skip_window`（例 `0.05-0.95`）, `Hare zone_boundaries`（例 `-4.0/0.0`）, `Hare params`, `Hare skipped_steps`, `Hare skip_count`, `Hare skip_seed`（`postprocess_image`）／`Hare exact_target`（`hareskip_exact_target > 0` のときのみ記録）／pattern を生成しなかったときのみ（スケジュールの取得失敗、`several_prompts_or_tiles`）`Hare pattern = "unavailable"` |
 | TeaCache モードのみ | `Tea threshold`, `Tea progress`, `Tea coefficient_profile`, `Tea max_skip_streak`, `Tea force_full_interval`, `Tea shift`, `Tea modulated_source`, `Tea capture_pairs`, `Tea auto_row_index`, `Tea auto_row_name`（生成開始時）／`Tea skipped_steps`（実現値。1始まりステップ番号をスペース区切り、`postprocess_image`。`Manual skipped_steps` / `Hare skipped_steps` と同じ表記規約） |
 | Manual Skip モードのみ | `Manual skipped_steps`（実現値。1始まりステップ番号をスペース区切り、`postprocess_image`） |
 | 共通（両モード） | `ResRefine formula`（＋非 Reuse 時 `ResRefine use_prediction_after_progress`, `ResRefine apply_prediction_from_skip`, `ResRefine prediction_strength`, `ResRefine slope_ema_smoothing`, `ResRefine curve_ema_smoothing`／Taylor2 時 `ResRefine taylor2_curve_strength`） |
 
 `Hare probability_model` の既定値は 2026-09-01 以降 `monotone_saturate_v0.1`（旧既定 `sigmoid_band_v0.1`）。未知のモデル名（将来の破棄・改名など）が来た場合は既定モデルへ例外なくフォールバックする。
 
+**`Hare skipped_steps` は計画値**: 生成の途中から `several_prompts_or_tiles` に該当すると、実際にスキップしたステップと一致しない（通常は最初のステップで該当するので、pattern を生成しない）。また、1 回のジョブで複数枚を生成し、途中の画像だけが該当すると、前の画像の pattern の記録が `Hare pattern = "unavailable"` と並んで残る。
+
 **ステップ番号は 1 始まりで統一**: ログ・infotext のユーザー可視ステップ表記はすべて 1 始まりで Forge の `Sampling steps` 数と一致する（例 `step=10/30`、`Manual skipped_steps = 10 12`）。内部インデックスは 0 始まりで格納し、出力時にのみ `+1` 変換する（表示を直すために格納表現を変えない）。2026-07-13（`5c20835`）に `hareskip_call=` / `hareskip_step=` / `hareskip_summary=` の残る0始まり表記箇所を共通ヘルパ `_fmt_step_display`（`STATE.generation_steps` 既知なら `{n+1}/{total}`、未知なら `{n+1}`）で統一。
 
-**判定理由（`hareskip_call=` の `reason=`）**: スキップと通常のフル演算は、HareSkip では `hareskip` / `hareskip_full`、Manual Skip では `manual` / `manual_full` と記録する。`threshold` は TeaCache だけが使う。強制フル・dry run・calibration capture の理由はこれらより優先する。ResRefine のスロット理由があれば後ろに付ける（例 `reason=manual,0:formula,1:formula`）。
+**判定理由（`hareskip_call=` の `reason=`）**: スキップと通常のフル演算は、HareSkip では `hareskip` / `hareskip_full`、Manual Skip では `manual` / `manual_full` と記録する。`threshold` は TeaCache だけが使う。強制フル（§3.2）・dry run・calibration capture の理由はこれらより優先する。ResRefine のスロット理由があれば後ろに付ける（例 `reason=manual,0:formula,1:formula`）。
 
 verbose_trace 有効時はステップ毎に `hareskip_step=` で z_i / p_i / skip をコンソール出力。パターン一括生成時は `hareskip_pattern=` サマリを 1 行出力。
 
@@ -299,9 +306,7 @@ HareSkip モードの Markdown 表示（`hareskip_estimate_md`）は、a・skip 
 
 ## 5. 既知の制約・α版の限界
 
-1. **未修正の不具合**: 2026-12-24 にコードの読解とシミュレーションで見つけたもの。実際に動かした Forge での再現は確認していない。
-   - **参照画像**: 差し替えた forward が `ref_latents` を読まないため、拡張が有効な間は全モードで警告なく無視される。
-   - **`AND` プロンプトと MultiDiffusion（img2img）**: residual を cond / uncond の別でしか保存しないため、複数のプロンプトやタイルが互いに上書きし、スキップしたステップが誤った値を使う。通常は警告も出ない。
+1. **`AND` プロンプトと MultiDiffusion（img2img）では時短にならない**: 全モードで全ステップを計算する（§3.2）。
 
 2. **修正後の HareSkip モードは `b6164214` で未確認**: スケジュール捕捉の修正（`eed39b6`、経緯は CHANGELOG）の後、`b6164214` ではまだ動かしていない。スケジュールを読む場所は `8b582a82` と同じなので、動作する見込み。
    `8b582a82` の実機では、実際のスケジュールから事前に計算したとおりのステップがスキップされ、z の増減方向（t が下がるほど z が上がる）も正しいと確認した（2026-12-24）。

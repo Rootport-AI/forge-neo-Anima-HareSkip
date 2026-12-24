@@ -78,8 +78,9 @@ When adding/removing a UI control wired to settings, update all three (the `ui()
 
 ## Mode Dispatch Seam
 
-`hareskip/patcher.py` `_hareskip_forward_body` is the single seam where the three skip-decision strategies diverge; everything else (embed, t_embedder, blocks loop, final_layer, unpatchify, ResRefine residual application) is shared.
+`hareskip/patcher.py` `_hareskip_forward_body` is the single seam where the three skip-decision strategies diverge; everything else (reference latents, embed, t_embedder, blocks loop, final_layer, unpatchify, ResRefine residual application) is shared.
 
+- **Several prompts or tiles per side are refused before the mode branch.** There is one residual slot per side (cond / uncond), so `AND` prompts and MultiDiffusion tiles would reuse each other's residuals. `_several_entries_per_side` detects them and forces full calculation for the rest of the sampling pass, in every mode, with reason `several_prompts_or_tiles`. It counts the model calls within a step, so it must run on every call, whatever the mode decides.
 - **Shared force-full checks first.** `_shared_force_full_reason` (`first_call` / `missing_residual`) is evaluated *before* the mode's own decision logic in HareSkip and Manual Skip; TeaCache makes the same checks in `_tea_force_full_reason`. So a skip can never be applied before a residual exists for that slot.
 - **TeaCache path is bit-identical.** When `STATE.hareskip_mode == MODE_TEACACHE`, the original accumulator/threshold/`_tea_force_full_reason` path runs unchanged (renamed only).
 - **HareSkip path dispatches through `STATE.hareskip_pattern`.** When `STATE.hareskip_mode == MODE_HARESKIP`, `_hareskip_should_calc(step_index)` consults the per-generation `SkipPattern` (see below) instead of the accumulator. HareSkip mode does not consult Tea-only force-full reasons (`outside_progress` / `force_full_interval` / `max_skip_streak`) — streak and window logic belong to the pattern itself.

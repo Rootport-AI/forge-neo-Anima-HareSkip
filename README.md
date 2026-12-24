@@ -78,9 +78,9 @@ Forge Neo can cache Gradio UI component defaults (slider ranges, default values,
 - Verified versions: the calibration experiments and on-device checks up to extension commit `7424841` were run on Forge neo [`b6164214`](https://github.com/Haoming02/sd-webui-forge-classic/tree/b61642140acb7c2f1c65c5d0f2ab961b7366c02e) (upstream [`Haoming02/sd-webui-forge-classic`](https://github.com/Haoming02/sd-webui-forge-classic), branch `neo`, commit-pinned link). The fixed HareSkip mode (`eed39b6`, see below) was checked on [`8b582a82`](https://github.com/Haoming02/sd-webui-forge-classic/tree/8b582a826d7e8e8f44b668c76305222a9268abf8). It has not been re-checked on `b6164214`.
 - Fixed issue: before `eed39b6`, HareSkip mode skipped nothing on either build. If your install is older, update it. TeaCache and Manual Skip were not affected. If HareSkip mode still skips nothing, look for the console line `hareskip_schedule_unavailable`; its `reason=` says why.
 - Samplers that call the model more than once per step (DPM++ SDE, DPM++ 2s a RF, Heun, DPM2, Restart, Kohaku LoNyu Yog): HareSkip mode computes every step in full and logs `unsupported_sampler`.
+- With `AND` prompts or MultiDiffusion, all three modes compute every step in full and log `several_prompts_or_tiles`, because a skipped step could reuse the result of another prompt or tile.
 - DDIM and PLMS are not supported, because Forge neo's formulas for them do not fit Anima.
 - With Hires. fix, the skip pattern recorded in the image metadata is that of the second pass only.
-- Known issues: reference images ("[Anima] Enable Reference") are ignored while the extension is enabled. With `AND` prompts or MultiDiffusion, skipped steps can reuse the wrong values.
 
 ## Documentation
 
